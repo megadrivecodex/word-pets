@@ -67,7 +67,8 @@ function fresh() {
     weeks: [w],
     current: w.id,
     stats: {},
-    settings: { keys: 'abc', voice: '', rate: 0.85 },
+    settings: { keys: 'abc', voice: '', rate: 0.85, theme: '' },
+    seenSeason: '',
   };
 }
 

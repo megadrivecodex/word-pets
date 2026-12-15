@@ -5,6 +5,7 @@ import {
 } from './store.js';
 import * as snd from './sound.js';
 import { PETS, WEARABLES, FOOD, ITEMS, petSVG, itemSVG, COIN } from './art.js';
+import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine } from './seasons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -285,6 +286,14 @@ function petLine() {
   if (!words().length) return 'Ask a grown-up to add this week\'s words!';
   if (p.food < 25) return 'I\'m a bit hungry. Can I have a snack?';
   if (p.drink < 25) return 'I\'m thirsty! Can I have a drink?';
+  const t = theme();
+  const stamp = `${t}-${new Date().getFullYear()}`;
+  if (seasonalItems().length && state.seenSeason !== stamp) {
+    state.seenSeason = stamp;
+    save();
+    return `The ${THEMES[t].name} shop is open! Let's have a look!`;
+  }
+  if (Math.random() < 0.35) return pick(seasonLine(t, p.name));
   const hat = p.outfit.hat && WEARABLES[p.outfit.hat];
   return pick([
     'Let\'s practise our words!',
@@ -606,12 +615,25 @@ function writing() {
 // ======================================================================
 // Shop and dress up
 // ======================================================================
-const SHOP_TABS = [['food', 'Food and drink'], ['hat', 'Hats'], ['eyes', 'Glasses'], ['neck', 'Neck']];
+const SHOP_TABS = [['food', 'Food'], ['drink', 'Drinks'], ['hat', 'Hats'], ['eyes', 'Glasses'], ['neck', 'Neck'], ['side', 'Toys']];
+const theme = () => currentTheme(state.settings.theme);
+const inSeason = (it) => activeSeasons(theme()).includes(it.season);
+const seasonalItems = () => Object.entries(ITEMS).filter(([, it]) => it.season && inSeason(it));
 
-function shop(tab = 'food') {
-  const items = tab === 'food' ? Object.entries(FOOD) : Object.entries(WEARABLES).filter(([, it]) => it.slot === tab);
-  playScreen('Shop', 'What shall we buy?', `
-    <div class="tabs" role="tablist">${SHOP_TABS.map(([k, l]) => `<button class="tab" role="tab" aria-selected="${k === tab}" data-tab="${k}">${l}</button>`).join('')}</div>
+// Which items a shop tab sells. Seasonal items only appear in the seasonal tab.
+function shopItems(tab) {
+  if (tab === 'season') return seasonalItems();
+  return Object.entries(ITEMS).filter(([, it]) => !it.season && (it.kind ? it.kind === tab : it.slot === tab));
+}
+
+function shop(tab) {
+  const seasonal = seasonalItems().length > 0;
+  if (!tab) tab = seasonal ? 'season' : 'food';
+  const tabs = (seasonal ? [['season', THEMES[theme()].name]] : []).concat(SHOP_TABS);
+  const items = shopItems(tab);
+  playScreen('Shop', tab === 'season' ? `The ${THEMES[theme()].name} shop is open!` : 'What shall we buy?', `
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="tab ${k === 'season' ? 'season' : ''}" role="tab" aria-selected="${k === tab}" data-tab="${k}">${esc(l)}</button>`).join('')}</div>
+    ${tab === 'season' ? '<p class="hint">Only in the shop for a little while. Anything you buy is yours to keep.</p>' : ''}
     <div class="grid">${items.map(([id, it]) => {
       const owned = it.slot && state.owned[id];
       const n = !it.slot && state.cupboard[id];
@@ -648,7 +670,7 @@ function dressUp(tab = 'hat') {
   const owned = Object.entries(WEARABLES).filter(([id, it]) => state.owned[id] && it.slot === tab);
   const p = state.pet;
   playScreen('Dress up', `Make ${p.name} look fabulous!`, `
-    <div class="tabs" role="tablist">${SHOP_TABS.slice(1).map(([k, l]) => `<button class="tab" role="tab" aria-selected="${k === tab}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="tabs" role="tablist">${SHOP_TABS.slice(2).map(([k, l]) => `<button class="tab" role="tab" aria-selected="${k === tab}" data-tab="${k}">${l}</button>`).join('')}</div>
     ${owned.length ? `<p class="hint">Tap to put it on. Tap again to take it off.</p>
       <div class="grid">${owned.map(([id, it]) => `<button class="card ${p.outfit[tab] === id ? 'wearing' : ''}" data-id="${id}">${itemSVG(id)}${esc(it.name)}${p.outfit[tab] === id ? '<span class="tag">Wearing</span>' : ''}</button>`).join('')}</div>`
     : `<p class="hint">You haven't got any yet. Earn coins and visit the shop!</p><button class="btn go" id="toshop">${ICON.bag} Shop</button>`}`);
@@ -665,7 +687,7 @@ function dressUp(tab = 'hat') {
     };
   });
   const ts = $('#toshop');
-  if (ts) ts.onclick = () => go(shop, tab);
+  if (ts) ts.onclick = () => go(shop);
 }
 
 // ======================================================================
@@ -873,6 +895,10 @@ function pSettings(el) {
     <div class="field"><label for="kb">Letter keys</label><select id="kb">
       <option value="abc" ${state.settings.keys === 'abc' ? 'selected' : ''}>a b c order (easier to find letters)</option>
       <option value="qwerty" ${state.settings.keys === 'qwerty' ? 'selected' : ''}>q w e r t y (like a real keyboard)</option></select></div>
+    <div class="field"><label for="th">Seasonal theme</label><select id="th">
+      <option value="">Automatic, by date (now: ${esc(THEMES[currentTheme('')].name)})</option>
+      ${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${state.settings.theme === k ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+      <p class="note">Each theme changes the scenery and opens a seasonal corner of the shop. Seasonal items she buys are hers to keep.</p></div>
     <div class="field"><label for="vc">Device voice, used when there's no recording</label><select id="vc">
       <option value="">Best British voice available</option>
       ${voices.map((v) => `<option ${v.name === state.settings.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
@@ -886,6 +912,12 @@ function pSettings(el) {
     <div class="row" style="justify-content:flex-start"><button class="btn" id="wipe">Delete everything on this device</button></div></div>`;
   $('#cn').oninput = (e) => { state.child.name = e.target.value.trim(); saveSoon(); };
   $('#kb').onchange = (e) => { state.settings.keys = e.target.value; save(); };
+  $('#th').onchange = (e) => {
+    state.settings.theme = e.target.value;
+    save();
+    applyTheme(theme(), $('#scene'));
+    toast(`Theme: ${THEMES[theme()].name}`);
+  };
   $('#vc').onchange = (e) => { state.settings.voice = e.target.value; save(); };
   $('#rt').oninput = (e) => { state.settings.rate = Number(e.target.value); saveSoon(); };
   $('#test').onclick = () => snd.speak('The giant had very big boots.');
@@ -903,6 +935,7 @@ function pSettings(el) {
 
 // ---------- start ----------
 load();
+applyTheme(theme(), $('#scene'));
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

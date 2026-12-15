@@ -9,7 +9,8 @@ Everything is stored on the device: no account, no server, no analytics. Words a
 - **Practise**: look, say, cover, write, check. Five words at a time, trickiest first.
 - **Quiz**: hear the word, a sentence, then the word again; spell it. The target is last score plus one.
 - **Writing**: tasks done on paper, approved by a grown-up.
-- **Shop and dress up**: food and drinks fill the pet's meters; hats, glasses and neckwear stay.
+- **Shop and dress up**: 102 items. Food and drinks fill the pet's meters; hats, glasses, neckwear and toys are kept.
+- **Seasonal themes**: Spring, Easter, Summer, Autumn, Halloween, Winter and Christmas, chosen by date (UK calendar) or fixed in Settings. Each changes the scenery and opens a seasonal shop; seasonal items, once bought, are kept.
 - **Grown-ups** (times-table question to open): words and sentences, voice recording with automatic trim and levelling, writing tasks, progress and school test scores, send a week by AirDrop, full backup.
 
 ## Files
@@ -21,7 +22,9 @@ Everything is stored on the device: no account, no server, no analytics. Words a
 | `js/app.js` | Screens and game rules |
 | `js/store.js` | Saving, recordings (IndexedDB), week files and backups |
 | `js/sound.js` | Recording, playback, device voice, sound effects |
-| `js/art.js` | Pets and items, drawn as SVG |
+| `js/art.js` | The pets, drawn as SVG, and where items sit on each |
+| `js/items.js` | Every item: name, price, slot, season and drawing |
+| `js/seasons.js` | Themes, their dates and scenery |
 | `sw.js` | Offline support. Change `VERSION` whenever you publish new files |
 | `fonts/` | Andika (SIL Open Font Licence), letter shapes made for early readers |
 
