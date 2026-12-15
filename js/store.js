@@ -79,6 +79,10 @@ export function load() {
   try {
     const raw = localStorage.getItem(KEY);
     state = raw ? { ...fresh(), ...JSON.parse(raw) } : fresh();
+    // Save a first visit straight away. Otherwise the starting week would get
+    // new hidden word IDs on every launch until something else saved, and
+    // recordings made in between would lose their link to their words.
+    if (!raw) save();
   } catch {
     state = fresh();
   }
@@ -167,6 +171,70 @@ export const putClip = (key, rec) => tx('readwrite', (s) => s.put(rec, key));
 export const delClip = (key) => tx('readwrite', (s) => s.delete(key));
 export const allClipKeys = () => tx('readonly', (s) => s.getAllKeys()).catch(() => []);
 
+// A recording is kept as raw audio data with its type and the text it says.
+// (The first version kept a Blob, which older iOS versions could lose from
+// storage; those still read.)
+const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const partText = (w, part) => (part === 'word' ? w.word : w.sentence);
+
+export function clipBlob(rec) {
+  return rec.blob || new Blob([rec.data], { type: rec.type || 'audio/mp4' });
+}
+
+export async function saveClip(w, part, blob, info) {
+  await putClip(clipKey(w.id, part), { data: await blob.arrayBuffer(), type: blob.type, ...info, text: partText(w, part) });
+}
+
+// The recording for a word or its sentence. First the one made for this exact
+// word; failing that, any recording of the same text, from any week or device.
+// So "germs" finds your "germs" even after a week file or a new week.
+export async function findClip(w, part) {
+  const want = norm(partText(w, part));
+  if (!want) return null;
+  const own = await getClip(clipKey(w.id, part));
+  if (own && (!own.text || norm(own.text) === want)) return { key: clipKey(w.id, part), rec: own };
+  const known = new Map();
+  for (const wk of state.weeks) for (const x of wk.words) known.set(x.id, x);
+  for (const key of await allClipKeys()) {
+    const [id, p] = String(key).split('/');
+    if (p !== part || id === w.id) continue;
+    const rec = await getClip(key);
+    if (!rec) continue;
+    const text = rec.text || (known.has(id) ? partText(known.get(id), part) : '');
+    if (norm(text) === want) return { key, rec };
+  }
+  return null;
+}
+
+// Recordings whose word is unknown: made before this version, for a word ID
+// that no week has any more. They can be played and given back to a word.
+export async function orphanClips() {
+  const known = new Set();
+  for (const wk of state.weeks) for (const x of wk.words) known.add(x.id);
+  const out = [];
+  for (const key of (await allClipKeys()).map(String)) {
+    const [id, part] = key.split('/');
+    if (known.has(id)) continue;
+    const rec = await getClip(key);
+    if (rec && !rec.text) out.push({ key, part });
+  }
+  return out;
+}
+
+export async function assignClip(key, w, part) {
+  const rec = await getClip(key);
+  if (!rec) return;
+  const blob = clipBlob(rec);
+  await putClip(clipKey(w.id, part), { data: await blob.arrayBuffer(), type: blob.type, trim: rec.trim, gain: rec.gain, text: partText(w, part) });
+  await delClip(key);
+}
+
+// How many recordings this device holds, for the Record tab.
+export async function clipCount() {
+  const keys = (await allClipKeys()).map(String);
+  return { words: keys.filter((k) => k.endsWith('/word')).length, sentences: keys.filter((k) => k.endsWith('/sentence')).length };
+}
+
 export async function persist() {
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { /* ignore */ }
 }
@@ -177,19 +245,24 @@ const toB64 = (blob) => new Promise((res) => {
   r.onload = () => res(String(r.result).split(',')[1]);
   r.readAsDataURL(blob);
 });
-const fromB64 = (b64, type) => {
+const fromB64 = (b64) => {
   const bin = atob(b64);
   const u = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-  return new Blob([u], { type });
+  return u.buffer;
+};
+const packClip = async (rec, text) => {
+  const blob = clipBlob(rec);
+  return { type: blob.type, trim: rec.trim, gain: rec.gain, text: rec.text || text || '', b64: await toB64(blob) };
 };
 
 export async function makePack(w = week()) {
   const audio = {};
   for (const x of w.words) {
     for (const part of ['word', 'sentence']) {
-      const rec = await getClip(clipKey(x.id, part));
-      if (rec) audio[clipKey(x.id, part)] = { type: rec.blob.type, trim: rec.trim, gain: rec.gain, b64: await toB64(rec.blob) };
+      // Sent under this week's word, wherever on this device it was recorded.
+      const found = await findClip(x, part);
+      if (found) audio[clipKey(x.id, part)] = await packClip(found.rec, partText(x, part));
     }
   }
   const pack = { app: 'word-pets', kind: 'week', v: 1, week: { ...w, schoolScore: null }, audio };
@@ -200,7 +273,7 @@ export async function makeBackup() {
   const audio = {};
   for (const key of await allClipKeys()) {
     const rec = await getClip(key);
-    if (rec) audio[key] = { type: rec.blob.type, trim: rec.trim, gain: rec.gain, b64: await toB64(rec.blob) };
+    if (rec) audio[key] = await packClip(rec);
   }
   const pack = { app: 'word-pets', kind: 'backup', v: 1, state, audio };
   return new File([JSON.stringify(pack)], `word-pets-backup-${localDate()}.json`, { type: 'application/json' });
@@ -211,7 +284,7 @@ export async function readPack(file) {
   const pack = JSON.parse(await file.text());
   if (pack.app !== 'word-pets') throw new Error('This file is not a Word Pets file.');
   for (const [key, a] of Object.entries(pack.audio || {})) {
-    await putClip(key, { blob: fromB64(a.b64, a.type), trim: a.trim, gain: a.gain });
+    await putClip(key, { data: fromB64(a.b64), type: a.type, trim: a.trim, gain: a.gain, text: a.text || '' });
   }
   if (pack.kind === 'backup') {
     replaceState(pack.state);

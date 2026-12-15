@@ -1,7 +1,8 @@
 // Word Pets: screens and game rules.
 import {
   load, save, state, week, words, wordStat, weekStats, startWeek, tickPet, addCoins,
-  persist, makePack, makeBackup, readPack, ukDate, localDate, clipKey, delClip, defaultTasks,
+  persist, makePack, makeBackup, readPack, ukDate, localDate, clipKey, delClip, defaultTasks, clipCount,
+  orphanClips, assignClip,
 } from './store.js';
 import * as snd from './sound.js';
 import { PETS, WEARABLES, FOOD, ITEMS, petSVG, itemSVG, COIN } from './art.js';
@@ -756,14 +757,25 @@ function pWords(el) {
   $('#pat').oninput = (e) => { w.pattern = e.target.value; saveSoon(); };
   $$('.wrow', el).forEach((r) => {
     const x = w.words.find((y) => y.id === r.dataset.id);
-    $('.wd', r).oninput = (e) => { x.word = e.target.value.trim(); saveSoon(); };
-    $('.sent', r).oninput = (e) => { x.sentence = e.target.value; saveSoon(); };
-    $('.del', r).onclick = () => {
-      w.words = w.words.filter((y) => y !== x);
-      delClip(clipKey(x.id, 'word'));
-      delClip(clipKey(x.id, 'sentence'));
-      save();
-      pWords(el);
+    $('.wd', r).oninput = (e) => { x.word = e.target.value.trim(); snd.forgetAll(); saveSoon(); };
+    $('.sent', r).oninput = (e) => { x.sentence = e.target.value; snd.forgetAll(); saveSoon(); };
+    $('.del', r).onclick = async () => {
+      const remove = () => {
+        w.words = w.words.filter((y) => y !== x);
+        delClip(clipKey(x.id, 'word'));
+        delClip(clipKey(x.id, 'sentence'));
+        snd.forgetAll();
+        save();
+        pWords(el);
+      };
+      const recorded = [await snd.clipSource(x, 'word'), await snd.clipSource(x, 'sentence')].filter((s) => s === 'own').length;
+      if (!x.word && !x.sentence && !recorded) return remove();
+      sheet(`<h2>Remove “${esc(x.word || 'this word')}”?</h2>
+        <p class="hint">${recorded ? `This also deletes your ${recorded === 2 ? 'two recordings' : 'recording'} of it. ` : ''}It can't be undone.</p>
+        <div class="row"><button class="btn small" id="no">Keep it</button><button class="btn small" id="yes" style="background:#a3203f;color:#fff">Remove</button></div>`, (s, close) => {
+        $('#no', s).onclick = close;
+        $('#yes', s).onclick = () => { close(); remove(); };
+      });
     };
   });
   $('#add').onclick = () => { w.words.push({ id: 'x' + Math.random().toString(36).slice(2, 9), word: '', sentence: '' }); save(); pWords(el); };
@@ -771,6 +783,39 @@ function pWords(el) {
     <div class="row"><button class="btn small" id="no">Cancel</button><button class="btn go small" id="yes">Start new week</button></div>`, (s, close) => {
     $('#no', s).onclick = close;
     $('#yes', s).onclick = () => { startWeek(); close(); pWords(el); toast('New week started. Type the new words in.'); };
+  });
+}
+
+// Recordings that lost their link to a word: play each one and give it back.
+async function orphans() {
+  const box = $('#orphans');
+  if (!box) return;
+  const list = await orphanClips();
+  const ws = words();
+  if (!list.length || !ws.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div style="display:grid;gap:10px;margin-top:10px">
+    <h3>Recordings not linked to a word (${list.length})</h3>
+    <p>These are stored on this device but have lost their link to a word. An earlier version could do this when the app was opened for the first time and went straight to Grown-ups. Play each one, choose what it says, and tap Use.</p>
+    ${list.map((o, i) => `<div class="rec" data-key="${esc(o.key)}"><div class="row" style="justify-content:flex-start">
+      <button class="btn small op" aria-label="Play recording ${i + 1}">${ICON.play}</button>
+      <span>Recording ${i + 1}</span>
+      <select class="oc" aria-label="What recording ${i + 1} says" style="max-width:16em"><option value="">It says…</option>
+      ${ws.map((x) => `<option value="${x.id}/word" ${o.part === 'word' ? '' : 'disabled'}>${esc(x.word)}</option>${x.sentence ? `<option value="${x.id}/sentence" ${o.part === 'sentence' ? '' : 'disabled'}>${esc(x.word)}: sentence</option>` : ''}`).join('')}</select>
+      <button class="btn small ou" disabled>Use</button></div></div>`).join('')}</div>`;
+  $$('[data-key]', box).forEach((r) => {
+    const key = r.dataset.key;
+    const sel = $('.oc', r);
+    const use = $('.ou', r);
+    $('.op', r).onclick = () => snd.playKey(key);
+    sel.onchange = () => { use.disabled = !sel.value; };
+    use.onclick = async () => {
+      const [id, part] = sel.value.split('/');
+      const w = ws.find((x) => x.id === id);
+      await assignClip(key, w, part);
+      snd.forgetAll();
+      toast(`Linked to “${w.word}”${part === 'sentence' ? ' (sentence)' : ''}.`);
+      pRecord($('#pbody'));
+    };
   });
 }
 
@@ -782,6 +827,8 @@ async function pRecord(el) {
     <p>Record each word, then its sentence. A quiet room and the phone 20–30 cm from your mouth works well. Silence at both ends is trimmed and each clip is levelled to the same peak. Anything you don't record is read by the device's voice instead.</p>
     ${canRec ? '' : '<p class="danger">This browser can\'t record here. Open the app from its Home Screen icon in Safari, and allow the microphone when asked.</p>'}
     ${list.length ? '' : '<p>Add this week\'s words first.</p>'}
+    <p class="note" id="count">Counting recordings…</p>
+    <div id="orphans"></div>
     <div style="display:grid;gap:10px">${list.map((x) => `<div class="rec" data-id="${x.id}">
       <div class="w">${esc(x.word)}</div><div class="s">${esc(x.sentence || 'No sentence yet')}</div>
       ${['word', 'sentence'].map((part) => `<div class="row" data-part="${part}">
@@ -789,31 +836,43 @@ async function pRecord(el) {
         <button class="btn small pbtn" aria-label="Play ${part}">${ICON.play}</button>
         <span class="status" data-st></span></div>`).join('')}
     </div>`).join('')}</div></div>`;
+  orphans();
+  // How many recordings this device holds, and how many this week's list finds.
+  const count = async () => {
+    const all = await clipCount();
+    let found = 0;
+    for (const x of list) for (const part of ['word', 'sentence']) if (await snd.clipSource(x, part)) found++;
+    const need = list.length + list.filter((x) => x.sentence).length;
+    const c = $('#count', el);
+    if (c) c.textContent = `This device holds ${all.words} word and ${all.sentences} sentence recordings, from every week. This week uses ${found} of ${need}.`;
+  };
+  count();
   for (const r of $$('.rec', el)) {
     const x = list.find((y) => y.id === r.dataset.id);
     for (const row of $$('[data-part]', r)) {
       const part = row.dataset.part;
       const st = $('[data-st]', row);
       const mark = async () => {
-        const has = await snd.hasClip(x.id, part);
-        st.textContent = has ? 'Your voice' : 'Device voice';
-        st.classList.toggle('yes', has);
+        const src = await snd.clipSource(x, part);
+        st.textContent = src === 'own' ? 'Your voice' : src === 'matched' ? 'Your voice (recorded in another week)' : 'Device voice';
+        st.classList.toggle('yes', !!src);
       };
       mark();
       $('.pbtn', row).onclick = async () => {
-        if (await snd.hasClip(x.id, part)) snd.playClip(x.id, part);
+        if (await snd.clipSource(x, part)) snd.playClip(x, part);
         else snd.speak(part === 'word' ? x.word : x.sentence);
       };
       const rb = $('.rbtn', row);
       rb.onclick = async () => {
         if (snd.isRecording()) {
           if (!rb.classList.contains('rec-on')) return;
-          const info = await snd.stopRecording(x.id, part);
+          const info = await snd.stopRecording(x, part);
           rb.classList.remove('rec-on');
           rb.innerHTML = `${ICON.mic} Record ${part}`;
           await mark();
+          count();
           if (info && info.length) st.textContent = `Your voice, ${info.length.toFixed(1)} s`;
-          snd.playClip(x.id, part);
+          snd.playClip(x, part);
           return;
         }
         try {

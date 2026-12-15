@@ -3,7 +3,7 @@
 // Safari only allows sound that starts inside a finished tap, so app.js calls
 // gestureUnlock() on touchend, click and keydown.
 
-import { getClip, clipKey, putClip, state } from './store.js';
+import { clipKey, findClip, clipBlob, saveClip, getClip, state } from './store.js';
 
 let ctx;
 const buffers = new Map();
@@ -113,13 +113,17 @@ export function sfx(name) {
 }
 
 // ---------- recordings ----------
-async function bufferFor(key) {
+// Decoded audio for a word or its sentence, found by findClip (this word's own
+// recording, or the same text recorded in another week or on another device).
+async function bufferFor(w, which) {
+  const key = clipKey(w.id, which);
   if (buffers.has(key)) return buffers.get(key);
-  const rec = await getClip(key);
-  if (!rec || !ctx) return null;
+  if (!ctx) return null;
+  const found = await findClip(w, which);
+  if (!found) return null;
   try {
-    const buf = await ctx.decodeAudioData(await rec.blob.arrayBuffer());
-    const item = { buf, trim: rec.trim, gain: rec.gain || 1 };
+    const buf = await ctx.decodeAudioData(await clipBlob(found.rec).arrayBuffer());
+    const item = { buf, trim: found.rec.trim, gain: found.rec.gain || 1 };
     buffers.set(key, item);
     return item;
   } catch {
@@ -127,7 +131,8 @@ async function bufferFor(key) {
   }
 }
 
-export function forget(key) { buffers.delete(key); }
+// After a new recording any cached copy may be out of date.
+export function forgetAll() { buffers.clear(); }
 
 function playBuffer({ buf, trim, gain }) {
   return new Promise((res) => {
@@ -178,7 +183,7 @@ export function speak(text, rate = state.settings.rate || 0.85) {
 
 // Say one part of a word: your recording if there is one, else the iPad voice.
 async function part(w, which) {
-  const item = await bufferFor(clipKey(w.id, which));
+  const item = await bufferFor(w, which);
   if (item) return playBuffer(item);
   return speak(which === 'word' ? w.word : w.sentence, which === 'word' ? 0.75 : undefined);
 }
@@ -198,14 +203,29 @@ export async function sayWord(w, order = 'look') {
   }
 }
 
-export async function hasClip(wordId, which) {
-  return !!(await getClip(clipKey(wordId, which)));
+// null, 'own' (recorded for this word) or 'matched' (same text, another week or device).
+export async function clipSource(w, which) {
+  const found = await findClip(w, which);
+  if (!found) return null;
+  return found.key === clipKey(w.id, which) ? 'own' : 'matched';
 }
 
-export async function playClip(wordId, which) {
+// Play a stored recording by its storage key (for unlinked recordings).
+export async function playKey(key) {
   stop();
   unlock();
-  const item = await bufferFor(clipKey(wordId, which));
+  const rec = await getClip(key);
+  if (!rec || !ctx) return;
+  try {
+    const buf = await ctx.decodeAudioData(await clipBlob(rec).arrayBuffer());
+    await playBuffer({ buf, trim: rec.trim, gain: rec.gain || 1 });
+  } catch { /* unreadable */ }
+}
+
+export async function playClip(w, which) {
+  stop();
+  unlock();
+  const item = await bufferFor(w, which);
   if (item) await playBuffer(item);
 }
 
@@ -227,7 +247,7 @@ export async function startRecording() {
 }
 
 // Stops, trims silence at both ends, normalises to -1 dBFS peak, saves.
-export async function stopRecording(wordId, which) {
+export async function stopRecording(w, which) {
   if (!rec) return null;
   const done = new Promise((r) => { rec.onstop = r; });
   rec.stop();
@@ -235,9 +255,8 @@ export async function stopRecording(wordId, which) {
   const blob = new Blob(chunks, { type: rec.mimeType || 'audio/mp4' });
   rec = null;
   const info = await analyse(blob);
-  const key = clipKey(wordId, which);
-  await putClip(key, { blob, ...info });
-  forget(key);
+  await saveClip(w, which, blob, { trim: info.trim, gain: info.gain });
+  forgetAll();
   return info;
 }
 
