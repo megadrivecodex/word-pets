@@ -32,6 +32,7 @@ export function gestureUnlock() {
   keepAudioAwake();
   unlockClipPlayer();
   if (!ctx) return;
+  keepEngineAwake();
   try {
     const src = ctx.createBufferSource();
     src.buffer = ctx.createBuffer(1, 1, 22050);
@@ -52,9 +53,13 @@ export function gestureUnlock() {
 // in an ordinary media player, started inside a tap, opens that session and
 // keeps it open while the app is on screen.
 let keepAlive = null;
+// Half a second of noise at about -80 dBFS: inaudible, but not digital
+// silence. Pure zeros let iOS and Bluetooth headphones treat the output as
+// idle and power the link down, and then the first half-second of the next
+// sound (a whole spoken word) is lost while it wakes up.
 function silentWav() {
-  const sr = 8000;
-  const n = sr / 2; // half a second of silence
+  const sr = 22050;
+  const n = sr / 2;
   const buf = new ArrayBuffer(44 + n * 2);
   const v = new DataView(buf);
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -62,7 +67,27 @@ function silentWav() {
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round((Math.random() * 2 - 1) * 3), true);
   return new Blob([buf], { type: 'audio/wav' });
+}
+
+// The same idea inside the game's audio engine: a looping buffer of noise at
+// about -80 dBFS keeps the engine's output running between sounds, so there
+// is nothing for iOS or the headphones to wake up when a word plays.
+let hum = null;
+function keepEngineAwake() {
+  if (!ctx || hum) return;
+  try {
+    const len = ctx.sampleRate * 2;
+    const b = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.0001;
+    hum = ctx.createBufferSource();
+    hum.buffer = b;
+    hum.loop = true;
+    hum.connect(ctx.destination);
+    hum.start();
+  } catch { hum = null; }
 }
 function keepAudioAwake() {
   try {
@@ -94,6 +119,7 @@ export function diagnose() {
     rate: ctx ? ctx.sampleRate : 0,
     session: navigator.audioSession ? navigator.audioSession.type : 'not supported',
     keepAlive: keepAlive ? (keepAlive.paused ? 'paused' : 'playing') : 'not started',
+    engineKeepAlive: hum ? 'on' : 'off',
     speech: 'speechSynthesis' in window,
     voices: britishVoices().length,
   };
@@ -215,6 +241,30 @@ export function sfx(name) {
     },
   }[name];
   if (n) n();
+  lastSound = performance.now();
+}
+
+// Bluetooth headphones can still drop the start of a sound after a quiet
+// spell. If nothing has played for 3 seconds, a very quiet wake-up signal
+// (about -60 dBFS) plays for 0.4 s before the word, giving the link time to
+// come back. Settings can turn it off.
+let lastSound = 0;
+async function wakeOutput(my) {
+  if (state.settings.wakeUp === false || !ctx) return;
+  if (performance.now() - lastSound < 3000) return;
+  note('wake-up pause for headphones');
+  try {
+    const len = Math.floor(ctx.sampleRate * 0.4);
+    const b = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.001;
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.connect(ctx.destination);
+    src.start();
+  } catch { /* ignore */ }
+  await wait(400);
+  if (my === token) lastSound = performance.now();
 }
 
 // ---------- recordings ----------
@@ -429,7 +479,7 @@ export async function traceMedia(w) {
 // Runs exactly what "Hear it" does and reports each step.
 export async function traceWord(w) {
   trace = [];
-  note(`engine ${ctx ? ctx.state : 'not started'}, silent player ${keepAlive ? (keepAlive.paused ? 'paused' : 'playing') : 'not started'}`);
+  note(`engine ${ctx ? ctx.state : 'not started'}, silent player ${keepAlive ? (keepAlive.paused ? 'paused' : 'playing') : 'not started'}, engine keep-alive ${hum ? 'on' : 'off'}`);
   await sayWord(w, 'look');
   return trace.join(' → ');
 }
@@ -440,10 +490,12 @@ export async function sayWord(w, order = 'look') {
   unlock();
   const my = token;
   const steps = order === 'test' ? ['word', 'sentence', 'word'] : order === 'word' ? ['word'] : ['word', 'sentence'];
+  await wakeOutput(my);
   for (let i = 0; i < steps.length; i++) {
     if (my !== token) return;
     if (steps[i] === 'sentence' && !w.sentence) continue;
     await part(w, steps[i]);
+    lastSound = performance.now();
     if (my !== token) return;
     if (i < steps.length - 1) await wait(450);
   }
