@@ -1,7 +1,7 @@
 // Keeps Word Pets working offline. Serves from the cache straight away
 // and fetches a fresh copy in the background, so an update shows on the
 // next launch. Change VERSION when you publish new files.
-const VERSION = 'word-pets-2';
+const VERSION = 'word-pets-3';
 const FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/art.js', 'js/items.js', 'js/seasons.js', 'js/store.js', 'js/sound.js',
   'fonts/andika-400.woff2', 'fonts/andika-700.woff2', 'manifest.webmanifest',

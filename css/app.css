@@ -38,11 +38,15 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
 .fall.f-leaf { width: 30px; height: 30px; }
 .fall svg, .fly svg { width: 100%; height: 100%; }
 @keyframes drift { 0% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(30px, 55dvh) rotate(180deg); } 100% { transform: translate(-10px, 112dvh) rotate(360deg); } }
-.fly { position: absolute; left: 0; width: 56px; height: 28px; animation: fly linear infinite; }
+.fly { position: absolute; left: 0; width: 76px; height: 38px; animation: fly linear infinite; }
 @keyframes fly { 0% { transform: translate(-80px, 0); } 50% { transform: translate(50vw, -30px); } 100% { transform: translate(110vw, 10px); } }
 .row-deco { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; align-items: flex-end; padding: 0 1% calc(var(--safe-b) + 6px); }
 .row-i { width: clamp(30px, 4.5vw, 56px); height: auto; }
 .row-i.tall { width: clamp(50px, 7vw, 90px); }
+.row-i.tree { width: clamp(100px, 13vw, 180px); }
+.glow-eyes { position: absolute; display: flex; gap: 7px; opacity: 0; animation: lurk 7s ease-in-out infinite; }
+.glow-eyes b { width: 11px; height: 7px; border-radius: 50%; background: #ffe14d; box-shadow: 0 0 10px #ffe14d; }
+@keyframes lurk { 0%, 55% { opacity: 0; } 62%, 80% { opacity: 1; transform: none; } 82% { transform: scaleY(.1); } 84% { transform: none; } 90%, 100% { opacity: 0; } }
 .tab.season { background: #ffe680; }
 .tab.season[aria-selected=true] { background: var(--berry); color: #fff; }
 
@@ -262,5 +266,5 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .fall, .fly { display: none; }
+  .fall, .fly, .glow-eyes { display: none; }
 }

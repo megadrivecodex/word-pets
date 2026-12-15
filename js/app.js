@@ -5,7 +5,7 @@ import {
 } from './store.js';
 import * as snd from './sound.js';
 import { PETS, WEARABLES, FOOD, ITEMS, petSVG, itemSVG, COIN } from './art.js';
-import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine } from './seasons.js';
+import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirthday } from './seasons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -293,7 +293,7 @@ function petLine() {
     save();
     return `The ${THEMES[t].name} shop is open! Let's have a look!`;
   }
-  if (Math.random() < 0.35) return pick(seasonLine(t, p.name));
+  if (Math.random() < (t === 'birthday' ? 0.6 : 0.35)) return pick(seasonLine(t, p.name, childName(), state.settings.birthday));
   const hat = p.outfit.hat && WEARABLES[p.outfit.hat];
   return pick([
     'Let\'s practise our words!',
@@ -340,6 +340,33 @@ function home() {
   $('#shop').onclick = () => go(shop);
   $('#dress').onclick = () => go(dressUp);
   $('#grown').onclick = () => gate('Answer this to open the grown-ups area.', () => go(parent));
+  birthdaySurprise();
+}
+
+// On the birthday itself, once a year: a song, confetti and presents from the pet.
+function birthdaySurprise() {
+  const year = new Date().getFullYear();
+  if (daysToBirthday(state.settings.birthday) !== 0 || state.birthdayGift === year) return;
+  state.birthdayGift = year;
+  state.owned.bdaycrown = true;
+  state.cupboard.bdaycake = (state.cupboard.bdaycake || 0) + 1;
+  state.coins += 25;
+  save();
+  refreshCoins();
+  const n = childName();
+  setTimeout(() => {
+    sheet(`<h2>Happy birthday${n ? `, ${esc(n)}` : ''}!</h2>
+      <div style="width:min(60vw,220px)">${petSVG(state.pet.type, { ...state.pet.outfit, hat: 'bdaycrown' })}</div>
+      <p class="hint">${esc(state.pet.name)} has some presents for you:</p>
+      <div class="row"><div class="card" style="min-height:0">${itemSVG('bdaycrown')}Birthday crown</div>
+      <div class="card" style="min-height:0">${itemSVG('bdaycake')}Birthday cake</div>
+      <div class="card" style="min-height:0">${COIN.replace('class="coin"', 'class="item"')}25 coins</div></div>
+      <button class="btn go" id="yay">Thank you!</button>`, (el, close) => {
+      $('#yay', el).onclick = () => { state.pet.outfit.hat = 'bdaycrown'; save(); close(); home(); hop(); };
+    });
+    snd.sfx('birthday');
+    confetti(90);
+  }, 600);
 }
 
 function cupboard(kind) {
@@ -616,7 +643,7 @@ function writing() {
 // Shop and dress up
 // ======================================================================
 const SHOP_TABS = [['food', 'Food'], ['drink', 'Drinks'], ['hat', 'Hats'], ['eyes', 'Glasses'], ['neck', 'Neck'], ['side', 'Toys']];
-const theme = () => currentTheme(state.settings.theme);
+const theme = () => currentTheme(state.settings.theme, state.settings.birthday);
 const inSeason = (it) => activeSeasons(theme()).includes(it.season);
 const seasonalItems = () => Object.entries(ITEMS).filter(([, it]) => it.season && inSeason(it));
 
@@ -887,8 +914,11 @@ function pSend(el) {
   };
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 function pSettings(el) {
   const voices = snd.britishVoices();
+  const [bm, bd] = (state.settings.birthday || '-').split('-').map(Number);
   el.innerHTML = `<div style="display:grid;gap:14px">
     <h2>Settings</h2>
     <div class="field"><label for="cn">Child's name (stays on this device)</label><input id="cn" value="${esc(state.child.name)}" maxlength="20"></div>
@@ -896,9 +926,14 @@ function pSettings(el) {
       <option value="abc" ${state.settings.keys === 'abc' ? 'selected' : ''}>a b c order (easier to find letters)</option>
       <option value="qwerty" ${state.settings.keys === 'qwerty' ? 'selected' : ''}>q w e r t y (like a real keyboard)</option></select></div>
     <div class="field"><label for="th">Seasonal theme</label><select id="th">
-      <option value="">Automatic, by date (now: ${esc(THEMES[currentTheme('')].name)})</option>
+      <option value="">Automatic, by date (now: ${esc(THEMES[currentTheme('', state.settings.birthday)].name)})</option>
       ${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${state.settings.theme === k ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
       <p class="note">Each theme changes the scenery and opens a seasonal corner of the shop. Seasonal items she buys are hers to keep.</p></div>
+    <div class="field"><label for="bdd">Her birthday (stays on this device)</label>
+      <div class="row" style="justify-content:flex-start;flex-wrap:nowrap">
+      <select id="bdd" style="max-width:6em" aria-label="Day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option ${bd === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
+      <select id="bdm" aria-label="Month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}" ${bm === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <p class="note">Birthday week runs from six days before to the day itself: party scenery, a birthday shop and a countdown. On the day she gets a song, a birthday crown, a cake and 25 coins.</p></div>
     <div class="field"><label for="vc">Device voice, used when there's no recording</label><select id="vc">
       <option value="">Best British voice available</option>
       ${voices.map((v) => `<option ${v.name === state.settings.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
@@ -912,6 +947,15 @@ function pSettings(el) {
     <div class="row" style="justify-content:flex-start"><button class="btn" id="wipe">Delete everything on this device</button></div></div>`;
   $('#cn').oninput = (e) => { state.child.name = e.target.value.trim(); saveSoon(); };
   $('#kb').onchange = (e) => { state.settings.keys = e.target.value; save(); };
+  const setBday = () => {
+    const d = Number($('#bdd').value);
+    const m = Number($('#bdm').value);
+    state.settings.birthday = d && m ? `${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
+    save();
+    applyTheme(theme(), $('#scene'));
+  };
+  $('#bdd').onchange = setBday;
+  $('#bdm').onchange = setBday;
   $('#th').onchange = (e) => {
     state.settings.theme = e.target.value;
     save();

@@ -62,6 +62,17 @@ export function sfx(name) {
     munch: () => [0, 0.14, 0.28].forEach((s) => tone(180, s, 0.08, 'sawtooth', 0.05, 0.6)),
     slurp: () => tone(300, 0, 0.45, 'sine', 0.12, 2.2),
     whoosh: () => tone(900, 0, 0.25, 'sine', 0.06, 0.3),
+    // Happy Birthday (public domain), in C.
+    birthday: () => {
+      const n = { G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, F5: 698, G5: 784 };
+      const tune = [['G4', 0.75], ['G4', 0.25], ['A4', 1], ['G4', 1], ['C5', 1], ['B4', 2],
+        ['G4', 0.75], ['G4', 0.25], ['A4', 1], ['G4', 1], ['D5', 1], ['C5', 2],
+        ['G4', 0.75], ['G4', 0.25], ['G5', 1], ['E5', 1], ['C5', 1], ['B4', 1], ['A4', 2],
+        ['F5', 0.75], ['F5', 0.25], ['E5', 1], ['C5', 1], ['D5', 1], ['C5', 3]];
+      const beat = 0.36;
+      let t = 0;
+      for (const [note, len] of tune) { tone(n[note], t, len * beat * 0.95, 'triangle', 0.15); t += len * beat; }
+    },
   }[name];
   if (n) n();
 }

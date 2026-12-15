@@ -278,25 +278,84 @@ export const WEARABLES = {
     <circle cx="-54" cy="-20" r="4" fill="${L}"/><circle cx="-38" cy="-18" r="3" fill="${L}"/>
     <path d="M-20 -30 l6 -6 M-4 -36 l6 -6 M10 -30 l6 -6" stroke="#5b3a29" stroke-width="3" stroke-linecap="round"/>` },
 
-  // ---------- seasonal: Halloween (friendly, not frightening) ----------
+  // ---------- seasonal: Halloween (spooky, cartoon-scary) ----------
   witchhat: { slot: 'hat', season: 'halloween', name: 'Witch\'s hat', price: 18, svg: `
     <ellipse cx="0" cy="-6" rx="64" ry="12" fill="#2b2340" ${S}/>
     <path d="M-36 -10 L-6 -78 Q4 -100 30 -96 Q8 -86 10 -70 L36 -10 Z" fill="#2b2340" ${S}/>
     <path d="M-34 -16 Q0 -8 34 -16 L32 -26 Q0 -18 -32 -26 Z" fill="#7b6cf6"/>
     <rect x="-8" y="-28" width="16" height="14" rx="2" fill="none" stroke="#ffd23f" stroke-width="3"/>` },
-  mask: { slot: 'eyes', season: 'halloween', name: 'Party mask', price: 14, svg: `
-    <path fill-rule="evenodd" d="M-60 -6 C-54 -28 -20 -28 -6 -12 Q0 -6 6 -12 C20 -28 54 -28 60 -6 C54 18 20 20 6 6 Q0 2 -6 6 C-20 20 -54 18 -60 -6 Z ${hole(-26, -2, 13, 10)} ${hole(26, -2, 13, 10)}" fill="#7b6cf6" ${S}/>
-    <path d="M-50 -16 l8 -6 M50 -16 l-8 -6" stroke="#ffd23f" stroke-width="3" stroke-linecap="round"/>` },
-  pumpkin: { slot: 'side', season: 'halloween', name: 'Pumpkin lantern', price: 14, svg: `
-    <path d="M0 -58 C0 -68 6 -72 10 -74" fill="none" stroke="#4d6b3c" stroke-width="6" stroke-linecap="round"/>
-    <ellipse cx="0" cy="-30" rx="38" ry="30" fill="#ff8a2a" ${S}/>
-    <path d="M0 -58 C-14 -46 -14 -12 0 -2 M0 -58 C14 -46 14 -12 0 -2" fill="none" stroke="#c9601f" stroke-width="3"/>
-    <path d="M-20 -38 l7 -8 7 8 z M6 -38 l7 -8 7 8 z M-20 -20 q20 14 40 0 q-10 4 -12 0 q-8 4 -16 0 q-6 4 -12 0z" fill="#ffe680" stroke="#c9601f" stroke-width="1.5"/>` },
-  ghost: { slot: 'side', season: 'halloween', name: 'Friendly ghost', price: 16, svg: `
-    <path d="M-30 0 V-54 C-30 -94 30 -94 30 -54 V0 L20 -10 L10 0 L0 -10 L-10 0 L-20 -10 Z" fill="#fff" ${S}/>
-    <ellipse cx="-10" cy="-58" rx="5" ry="7" fill="${L}"/><ellipse cx="10" cy="-58" rx="5" ry="7" fill="${L}"/>
-    <path d="M-8 -42 q8 8 16 0" fill="none" stroke="${L}" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="-18" cy="-46" r="4" fill="#ff9ec4" opacity=".7"/><circle cx="18" cy="-46" r="4" fill="#ff9ec4" opacity=".7"/>` },
+  mask: { slot: 'eyes', season: 'halloween', name: 'Masquerade mask', price: 14, svg: `
+    <path fill-rule="evenodd" d="M-60 -6 C-54 -28 -20 -28 -6 -12 Q0 -6 6 -12 C20 -28 54 -28 60 -6 C54 18 20 20 6 6 Q0 2 -6 6 C-20 20 -54 18 -60 -6 Z ${hole(-26, -2, 13, 10)} ${hole(26, -2, 13, 10)}" fill="#1d1630" ${S}/>
+    <path d="M-56 -10 l-10 -18 M56 -10 l10 -18" stroke="#c9302c" stroke-width="5" stroke-linecap="round"/>
+    <path d="M-44 -18 l6 -4 M44 -18 l-6 -4" stroke="#c9302c" stroke-width="3" stroke-linecap="round"/>` },
+  monstereyes: { slot: 'eyes', season: 'halloween', name: 'Monster eyes', price: 16, svg: `
+    ${[-26, 26].map((x, i) => `<circle cx="${x}" cy="-2" r="21" fill="#fff" ${S}/>
+      <path d="M${x - 18} -8 l6 3 4 -4 M${x + 16} 6 l-6 -2 -3 5 M${x - 6} 16 l2 -6" stroke="#c9302c" stroke-width="2" fill="none"/>
+      <circle cx="${x + (i ? 6 : -4)}" cy="${i ? 4 : -6}" r="9" fill="#7ccf3a" stroke="${L}" stroke-width="2"/>
+      <circle cx="${x + (i ? 7 : -4)}" cy="${i ? 5 : -6}" r="4.5" fill="#111"/>`).join('')}` },
+  spider: { slot: 'hat', season: 'halloween', name: 'Pet spider', price: 14, vb: '-60 -120 120 140', svg: `
+    <path d="M0 -118 V-30" stroke="#ddd" stroke-width="2"/>
+    ${[-1, 1].map((d) => `<path d="M${d * 8} -22 q${d * 18} -18 ${d * 30} -6 M${d * 9} -16 q${d * 22} -6 ${d * 32} 6 M${d * 8} -10 q${d * 20} 4 ${d * 28} 18 M${d * 6} -6 q${d * 14} 10 ${d * 18} 24" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round"/>`).join('')}
+    <ellipse cx="0" cy="-12" rx="14" ry="16" fill="#1d1630" ${s3}/><circle cx="0" cy="-30" r="9" fill="#1d1630" ${s3}/>
+    <circle cx="-4" cy="-31" r="2.5" fill="#ff3b3b"/><circle cx="4" cy="-31" r="2.5" fill="#ff3b3b"/>
+    <path d="M-6 -12 l6 -6 6 6 -6 6z" fill="#c9302c"/>` },
+  cape: { slot: 'neck', season: 'halloween', name: 'Vampire cape', price: 20, svg: `
+    <path d="M-12 0 L-66 -48 L-58 16 L-52 92 L-28 92 L-14 10 Z" fill="#1d1630" ${S}/>
+    <path d="M12 0 L66 -48 L58 16 L52 92 L28 92 L14 10 Z" fill="#1d1630" ${S}/>
+    <path d="M-14 2 L-56 -36 L-50 12 Z M14 2 L56 -36 L50 12 Z" fill="#c9302c"/>
+    <circle cx="0" cy="4" r="9" fill="#ffc93c" ${s3}/><circle cx="0" cy="4" r="3.5" fill="#c9302c"/>` },
+  pumpkin: { slot: 'side', season: 'halloween', name: 'Jack-o\'-lantern', price: 14, svg: `
+    <path d="M0 -58 C0 -68 6 -72 10 -74" fill="none" stroke="#3f5a2e" stroke-width="6" stroke-linecap="round"/>
+    <ellipse cx="0" cy="-30" rx="38" ry="30" fill="#ff7a1a" ${S}/>
+    <path d="M0 -58 C-14 -46 -14 -12 0 -2 M0 -58 C14 -46 14 -12 0 -2" fill="none" stroke="#c9501f" stroke-width="3"/>
+    <path d="M-24 -44 L-8 -36 L-20 -30 Z M24 -44 L8 -36 L20 -30 Z M-2 -32 l2 -6 2 6z" fill="#ffe14d" stroke="#8a2a0e" stroke-width="1.5"/>
+    <path d="M-26 -22 L-18 -16 L-12 -24 L-6 -14 L0 -24 L6 -14 L12 -24 L18 -16 L26 -22 C20 -6 -20 -6 -26 -22 Z" fill="#ffe14d" stroke="#8a2a0e" stroke-width="1.5"/>` },
+  ghost: { slot: 'side', season: 'halloween', name: 'Ghost', price: 16, vb: '-56 -110 112 116', svg: `
+    <path d="M-30 0 V-56 C-30 -100 30 -100 30 -56 V0 C24 -10 18 -10 14 0 C10 -10 4 -10 0 0 C-4 -10 -10 -10 -14 0 C-18 -10 -24 -10 -30 0 Z" fill="#eef3ff" opacity=".92" ${S}/>
+    <path d="M-22 -50 C-20 -30 52 -60 46 -84" fill="none" stroke="#eef3ff" stroke-width="10" stroke-linecap="round" opacity=".6"/>
+    <ellipse cx="-11" cy="-62" rx="7" ry="11" fill="#111"/><ellipse cx="11" cy="-62" rx="7" ry="11" fill="#111"/>
+    <ellipse cx="0" cy="-38" rx="7" ry="10" fill="#111"/>` },
+  blackcat: { slot: 'side', season: 'halloween', name: 'Black cat', price: 16, svg: `
+    <path d="M16 -6 C44 -10 48 -50 30 -66 C26 -70 20 -64 26 -60 C36 -48 34 -22 14 -18" fill="#1d1630" ${s3}/>
+    <ellipse cx="0" cy="-22" rx="24" ry="24" fill="#1d1630" ${s3}/>
+    <path d="M-20 -62 L-18 -84 L-6 -70 Z M20 -62 L18 -84 L6 -70 Z" fill="#1d1630" ${s3}/>
+    <circle cx="0" cy="-58" r="20" fill="#1d1630" ${s3}/>
+    <ellipse cx="-8" cy="-60" rx="5" ry="6" fill="#ffe14d"/><ellipse cx="8" cy="-60" rx="5" ry="6" fill="#ffe14d"/>
+    <path d="M-8 -64 v8 M8 -64 v8" stroke="#111" stroke-width="2.5"/>
+    <path d="M-3 -50 h6 l-3 3z" fill="#ff9ec4"/>` },
+  cauldron: { slot: 'side', season: 'halloween', name: 'Bubbling cauldron', price: 18, svg: `
+    <path d="M-28 0 l-6 8 M28 0 l6 8" stroke="${L}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M-40 -46 C-46 -6 -20 2 0 2 C20 2 46 -6 40 -46 Z" fill="#2b2340" ${S}/>
+    <ellipse cx="0" cy="-46" rx="44" ry="10" fill="#6bd13a" ${S}/>
+    <circle cx="-14" cy="-56" r="7" fill="#9be05a" ${s3}/><circle cx="6" cy="-62" r="5" fill="#9be05a" ${s3}/><circle cx="18" cy="-74" r="4" fill="#9be05a" ${s3}/>
+    <path d="M-30 -20 q4 -10 10 -14" stroke="#4a3f66" stroke-width="4" fill="none" stroke-linecap="round"/>` },
+  gravestone: { slot: 'side', season: 'halloween', name: 'Gravestone', price: 12, svg: `
+    <path d="M-30 0 V-56 C-30 -86 30 -86 30 -56 V0 Z" fill="#9aa2ad" ${S}/>
+    <path d="M-16 -54 h32 M-12 -42 h24 M-14 -30 h28" stroke="#6b7380" stroke-width="5" stroke-linecap="round"/>
+    <path d="M-36 0 h72" stroke="#3f5a2e" stroke-width="7" stroke-linecap="round"/>
+    <path d="M18 -70 l6 -10" stroke="#6b7380" stroke-width="2"/>` },
+
+  // ---------- birthday week (the date is set in Settings, kept on the device) ----------
+  bdaycrown: { slot: 'hat', season: 'birthday', name: 'Birthday crown', price: 20, svg: `
+    <path d="M-46 0 L-50 -58 L-26 -32 L0 -66 L26 -32 L50 -58 L46 0 Z" fill="#ff9ec4" ${S}/>
+    <rect x="-46" y="-16" width="92" height="16" fill="#e8476b" ${s3}/>
+    ${[-50, 0, 50].map((x) => `<circle cx="${x}" cy="${x ? -60 : -68}" r="7" fill="#ffd23f" ${s3}/>`).join('')}
+    <path d="M-30 -8 h8 M-12 -8 h8 M6 -8 h8 M24 -8 h8" stroke="#fff" stroke-width="4" stroke-linecap="round"/>` },
+  rosette: { slot: 'neck', season: 'birthday', name: 'Birthday badge', price: 12, svg: `
+    <path d="M-10 26 L-18 66 L-6 58 L0 70 L4 30 M10 26 L18 66 L6 58" fill="#4fb3e8" ${s3}/>
+    <circle cx="0" cy="20" r="24" fill="#ffd23f" ${S}/>
+    ${Array.from({ length: 12 }, (_, i) => `<path d="M0 -6 l4 -6 -8 0z" transform="translate(0 20) rotate(${i * 30}) translate(0 -18)" fill="#ff7a59"/>`).join('')}
+    <circle cx="0" cy="20" r="14" fill="#fff" ${s3}/>
+    <path d="M0 13 l2.4 5 5.4 .6 -4 3.6 1.2 5.4 -5 -2.8 -5 2.8 1.2 -5.4 -4 -3.6 5.4 -.6z" fill="#e8476b"/>` },
+  balloons: { slot: 'side', season: 'birthday', name: 'Balloon bunch', price: 14, vb: '-60 -210 120 215', svg: `
+    <path d="M0 0 L-24 -110 M0 0 L4 -126 M0 0 L28 -104" stroke="${L}" stroke-width="2" fill="none"/>
+    ${[[-24, -146, '#e8476b'], [28, -140, '#ffd23f'], [4, -166, '#4fb3e8']].map(([x, y, c]) => `<ellipse cx="${x}" cy="${y}" rx="24" ry="30" fill="${c}" ${S}/><path d="M${x - 10} ${y - 14} q4 -8 12 -8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".7"/>`).join('')}
+    <path d="M-6 2 q6 -8 12 0" stroke="#e8476b" stroke-width="5" fill="none"/>` },
+  popper: { slot: 'side', season: 'birthday', name: 'Party popper', price: 10, svg: `
+    <path d="M-20 0 L8 -14 L-6 -44 Z" fill="#7b6cf6" ${S}/>
+    <path d="M-12 -6 L-2 -12 M-16 -20 L-4 -26" stroke="#ffd23f" stroke-width="4"/>
+    <path d="M4 -34 q12 -20 4 -40 M8 -30 q22 -12 30 -36 M10 -24 q26 4 36 -16" fill="none" stroke-width="4" stroke-linecap="round" stroke="#e8476b"/>
+    ${[[14, -76, '#4fb3e8'], [40, -70, '#ffd23f'], [48, -44, '#2fa84f'], [28, -54, '#ff7a59']].map(([x, y, c]) => `<rect x="${x}" y="${y}" width="8" height="5" rx="2" fill="${c}" transform="rotate(30 ${x} ${y})"/>`).join('')}` },
 
   // ---------- seasonal: winter ----------
   earmuffs: { slot: 'hat', season: 'winter', name: 'Earmuffs', price: 14, vb: '-90 -62 180 124', svg: `
@@ -441,6 +500,28 @@ export const FOOD = {
     <path d="M50 40 C 28 28, 14 48, 20 68 C 26 88, 42 92, 50 88 C 58 92, 74 88, 80 68 C 86 48, 72 28, 50 40 Z" fill="#c9302c" ${S}/>
     <path d="M22 62 Q50 74 78 62 L80 70 Q50 82 20 70 Z" fill="#8a2a1e" opacity=".5"/>
     <path d="M30 50 q4 -6 10 -8" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".7"/>` },
+  bdaycake: { kind: 'food', season: 'birthday', name: 'Birthday cake', price: 8, svg: `
+    <ellipse cx="50" cy="86" rx="44" ry="8" fill="#fff" ${s3}/>
+    <path d="M14 50 V80 C14 88 86 88 86 80 V50 Z" fill="#ff9ec4" ${S}/>
+    <ellipse cx="50" cy="50" rx="36" ry="10" fill="#fff6ea" ${S}/>
+    <path d="M14 62 q9 8 18 0 t18 0 t18 0 t18 0" fill="none" stroke="#fff" stroke-width="5"/>
+    ${[34, 50, 66].map((x, i) => `<rect x="${x - 3}" y="28" width="6" height="18" rx="2" fill="${['#4fb3e8', '#ffd23f', '#7b6cf6'][i]}" ${s3}/><path d="M${x} 26 c-5 -6 0 -12 0 -16 c4 6 6 10 0 16z" fill="#ff8a2a"/>`).join('')}` },
+  jelly: { kind: 'food', season: 'birthday', name: 'Jelly and ice cream', price: 6, svg: `
+    <path d="M10 60 H90 C88 80 70 90 50 90 C30 90 12 80 10 60 Z" fill="#fff" ${S}/>
+    <path d="M22 60 C20 36 36 30 46 30 C56 30 58 42 58 60 Z" fill="#e8476b" opacity=".9" ${S}/>
+    <circle cx="70" cy="50" r="14" fill="#fff6ea" ${s3}/><circle cx="60" cy="56" r="10" fill="#fff6ea" ${s3}/>
+    <path d="M30 42 q4 -6 10 -6" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".7"/>
+    <path d="M72 36 L82 18" stroke="#ff8a2a" stroke-width="5" stroke-linecap="round"/>` },
+  eyeballs: { kind: 'food', season: 'halloween', name: 'Eyeball sweets', price: 4, svg: `
+    ${[[34, 40], [64, 46], [46, 70]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="17" fill="#fff" ${s3}/>
+      <path d="M${x - 14} ${y - 4} l5 2 3 -3 M${x + 12} ${y + 6} l-5 -1" stroke="#c9302c" stroke-width="1.8" fill="none"/>
+      <circle cx="${x + [3, -3, 1][i]}" cy="${y + [2, 1, -3][i]}" r="7" fill="${['#4fb3e8', '#7ccf3a', '#a8692a'][i]}"/><circle cx="${x + [3, -3, 1][i]}" cy="${y + [2, 1, -3][i]}" r="3.5" fill="#111"/>`).join('')}` },
+  wormjelly: { kind: 'food', season: 'halloween', name: 'Wormy jelly', price: 5, svg: `
+    <path d="M14 78 H86 L80 88 H20 Z" fill="#fff" ${s3}/>
+    <path d="M22 78 C18 40 30 22 50 22 C70 22 82 40 78 78 Z" fill="#6bd13a" opacity=".9" ${S}/>
+    <path d="M34 50 c6 -8 12 8 18 0 s12 8 16 0" fill="none" stroke="#e8889a" stroke-width="6" stroke-linecap="round"/>
+    <path d="M58 30 c4 6 -6 10 0 16" fill="none" stroke="#e8889a" stroke-width="5" stroke-linecap="round"/>
+    <path d="M32 36 q4 -6 10 -8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".7"/>` },
   pumpkinsoup: { kind: 'food', season: 'halloween', name: 'Pumpkin soup', price: 5, svg: `
     <path d="M12 46 H88 C88 76 70 88 50 88 C30 88 12 76 12 46 Z" fill="#fff" ${S}/>
     <ellipse cx="50" cy="46" rx="38" ry="9" fill="#ff8a2a" ${s3}/>
@@ -496,6 +577,11 @@ export const FOOD = {
     <path d="M22 32 C18 14 40 10 50 18 C60 10 82 14 78 32 Z" fill="#fff" ${S}/>
     <circle cx="50" cy="10" r="7" fill="#e8476b" ${s3}/>
     <path d="M36 50 H64 M38 66 H62" stroke="#ff9ec4" stroke-width="5"/>` },
+  witchbrew: { kind: 'drink', season: 'halloween', name: 'Witch\'s brew', price: 4, svg: `
+    <path d="M24 30 H76 L70 92 H30 Z" fill="#7b3fb0" ${S}/>
+    <path d="M24 30 C26 18 74 18 76 30 Z" fill="#6bd13a" ${S}/>
+    <circle cx="40" cy="16" r="6" fill="#9be05a" ${s3}/><circle cx="58" cy="10" r="4" fill="#9be05a" ${s3}/>
+    <path d="M38 48 l8 8 -8 8 M58 52 l6 6" stroke="#b98ae0" stroke-width="3" fill="none" stroke-linecap="round"/>` },
   lemonade: { kind: 'drink', season: 'summer', name: 'Lemonade', price: 3, svg: `
     <path d="M24 18 L76 18 L68 92 L32 92 Z" fill="#fff9c4" ${S}/>
     <rect x="40" y="40" width="14" height="14" rx="3" fill="#e9f7ff" ${s3}/><rect x="50" y="58" width="12" height="12" rx="3" fill="#e9f7ff" ${s3}/>
