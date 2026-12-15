@@ -1,6 +1,7 @@
 // Word Pets sound: your recordings, the iPad's voice as a fallback,
-// and small synthesised effects. All playback goes through one AudioContext,
-// which iOS unlocks on the first tap.
+// and small synthesised effects. All playback goes through one AudioContext.
+// Safari only allows sound that starts inside a finished tap, so app.js calls
+// gestureUnlock() on touchend, click and keydown.
 
 import { getClip, clipKey, putClip, state } from './store.js';
 
@@ -8,21 +9,54 @@ let ctx;
 const buffers = new Map();
 let playing = [];
 let token = 0; // bumped by stop() so a running sequence gives up
+let speaking = null;
 
+// Make sure the audio engine exists and is running. Safe to call any time;
+// it can only start sound when called from a finished tap (see gestureUnlock).
 export function unlock() {
-  if (!ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    ctx = new AC();
-  }
-  if (ctx.state === 'suspended') ctx.resume();
-  // Silent utterance so iOS lets later speech start without a tap.
-  if (!unlock.spoke && 'speechSynthesis' in window) {
+  // Web Audio on iPad and iPhone obeys the silent switch unless the page asks
+  // for "playback" (Safari 16.4 and later), as a music app would.
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  if (!ctx || ctx.state === 'closed') ctx = new AC();
+  // 'suspended' before the first tap, 'interrupted' after a call or Siri.
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+
+// Called from touchend, click and keydown: the events Safari accepts as a tap.
+// Plays one silent sample and one silent utterance inside the tap, which
+// unlocks both the audio engine and the device voice for the rest of the visit.
+export function gestureUnlock() {
+  unlock();
+  if (!ctx) return;
+  try {
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, 1, 22050);
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch { /* ignore */ }
+  if (!gestureUnlock.spoke && 'speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(' ');
     u.volume = 0;
     speechSynthesis.speak(u);
-    unlock.spoke = true;
+    gestureUnlock.spoke = true;
   }
+}
+
+// Coming back to the app after the iPad was locked or another app played sound.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+});
+
+// What the grown-ups sound check reports.
+export function diagnose() {
+  return {
+    engine: ctx ? ctx.state : 'not started',
+    silentOverride: !!navigator.audioSession,
+    speech: 'speechSynthesis' in window,
+    voices: britishVoices().length,
+  };
 }
 
 export function stop() {
@@ -52,6 +86,7 @@ function tone(freq, start, dur, type = 'sine', vol = 0.18, slide = 0) {
 
 export function sfx(name) {
   if (!ctx) return;
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   const n = {
     tap: () => tone(660, 0, 0.06, 'triangle', 0.08),
     key: () => tone(520 + Math.random() * 80, 0, 0.05, 'triangle', 0.07),
@@ -134,6 +169,8 @@ export function speak(text, rate = state.settings.rate || 0.85) {
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
     u.rate = rate;
     u.onend = u.onerror = () => res();
+    speaking = u; // keep a reference, or Safari can drop the utterance before it ends
+    if (speechSynthesis.paused) speechSynthesis.resume(); // Safari sometimes sticks after cancel()
     speechSynthesis.speak(u);
     setTimeout(res, 2000 + text.length * 180); // some iPads never fire onend
   });

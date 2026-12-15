@@ -37,7 +37,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') { e.preventDefault(); keyHandler('enter'); }
   else if (/^[a-z]$/i.test(e.key)) keyHandler(e.key.toLowerCase());
 });
-document.addEventListener('pointerdown', () => snd.unlock(), { passive: true });
+// Safari treats only these as a tap that may start sound (not pointerdown).
+['touchend', 'click', 'keydown'].forEach((t) => document.addEventListener(t, () => snd.gestureUnlock(), { capture: true, passive: true }));
 
 function go(fn, ...args) {
   snd.stop();
@@ -939,7 +940,8 @@ function pSettings(el) {
       ${voices.map((v) => `<option ${v.name === state.settings.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
       <p class="note">For a better voice on iPad: Settings, Accessibility, Spoken Content, Voices, English (UK), and download an Enhanced or Premium voice.</p></div>
     <div class="field"><label for="rt">Speaking speed</label><input id="rt" type="range" min="0.6" max="1.1" step="0.05" value="${state.settings.rate}"></div>
-    <div class="row" style="justify-content:flex-start"><button class="btn" id="test">Test the voice</button></div>
+    <div class="row" style="justify-content:flex-start"><button class="btn" id="test">Sound check</button></div>
+    <p class="note" id="diag">Plays a chime, then the device voice, then reports what the iPad allows.</p>
     <h3>Pet</h3>
     <div class="row" style="justify-content:flex-start"><button class="btn" id="chg">Choose a different pet or name</button></div>
     <p class="note">Her coins, clothes and food are kept.</p>
@@ -964,7 +966,14 @@ function pSettings(el) {
   };
   $('#vc').onchange = (e) => { state.settings.voice = e.target.value; save(); };
   $('#rt').oninput = (e) => { state.settings.rate = Number(e.target.value); saveSoon(); };
-  $('#test').onclick = () => snd.speak('The giant had very big boots.');
+  $('#test').onclick = async () => {
+    snd.sfx('right');
+    await new Promise((r) => setTimeout(r, 700));
+    await snd.speak('The giant had very big boots.');
+    const d = snd.diagnose();
+    $('#diag').textContent = `Sound engine: ${d.engine}. Silent-mode override: ${d.silentOverride ? 'yes' : 'not supported by this iPadOS'}. `
+      + `Device voice: ${d.speech ? `${d.voices} English voices` : 'not available'}.`;
+  };
   $('#chg').onclick = () => go(welcome, 'pet');
   $('#wipe').onclick = () => sheet(`<h2>Delete everything?</h2><p class="hint">This removes the pet, coins, progress, words and recordings from this device. Make a backup first if you might want them.</p>
     <div class="row"><button class="btn small" id="no">Cancel</button><button class="btn small" id="yes" style="background:#a3203f;color:#fff">Delete everything</button></div>`, (s, close) => {
