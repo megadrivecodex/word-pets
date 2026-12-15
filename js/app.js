@@ -10,7 +10,7 @@ import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirt
 
 // Shown in Grown-ups, Settings, so we can tell which version a device is running.
 // Keep in step with VERSION in sw.js.
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 
 // Keep the last few errors for the sound check report (this device only).
 const errorLog = [];
@@ -1012,7 +1012,7 @@ function pSettings(el) {
     <h3>Sound check</h3>
     <p>Tap each test and note which ones you hear and the text that appears next to them.</p>
     <div style="display:grid;gap:8px">
-      ${[['t1', '1. Game sound'], ['t2', '2. Media player'], ['t3', '3. Device voice']].map(([id, label]) => `<div class="row" style="justify-content:flex-start">
+      ${[['t1', '1. Game sound'], ['t2', '2. Media player'], ['t3', '3. Device voice'], ['t4', '4. A spelling word']].map(([id, label]) => `<div class="row" style="justify-content:flex-start">
         <button class="btn" id="${id}" style="min-width:11em">${label}</button><span class="note" id="${id}r">Not tested</span></div>`).join('')}
     </div>
     <p class="note" id="about"></p>
@@ -1045,6 +1045,13 @@ function pSettings(el) {
   // The media test must start inside the tap, before anything else waits.
   $('#t2').onclick = () => { const p = snd.testMediaPlayer(); result('t2', 'Testing…'); p.then((r) => result('t2', r)); };
   $('#t3').onclick = async () => { result('t3', 'Testing…'); result('t3', await snd.testVoice()); };
+  // Exactly what "Hear it" does for this week's first word, step by step.
+  $('#t4').onclick = async () => {
+    const w = words()[0];
+    if (!w) { result('t4', 'Add a word first.'); return; }
+    result('t4', `Playing “${w.word}”…`);
+    result('t4', await snd.traceWord(w));
+  };
   const safari = (navigator.userAgent.match(/Version\/([\d.]+)/) || [])[1] || 'unknown';
   const opened = navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'Home Screen icon'
     : window.top !== window ? 'inside another page (such as the claude.ai preview)' : 'a browser tab';

@@ -30,6 +30,7 @@ export function unlock() {
 export function gestureUnlock() {
   unlock();
   keepAudioAwake();
+  unlockClipPlayer();
   if (!ctx) return;
   try {
     const src = ctx.createBufferSource();
@@ -153,12 +154,22 @@ export async function testVoice() {
     : started === false ? `did not start within 3 seconds (${britishVoices().length} English voices)` : started;
 }
 
+let cancelledAt = 0;
 export function stop() {
   token++;
   playing.forEach((n) => { try { n.stop(); } catch { /* already stopped */ } });
   playing = [];
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  // Only cancel speech that is going: Safari on iPad drops speech that starts
+  // just after a cancel, so speak() also waits a moment after one.
+  if ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending)) {
+    speechSynthesis.cancel();
+    cancelledAt = performance.now();
+  }
 }
+
+// Step-by-step notes from the last word played, for the sound check.
+let trace = [];
+const note = (s) => { trace.push(s); if (trace.length > 20) trace.shift(); };
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -215,13 +226,17 @@ async function bufferFor(w, which) {
   if (!ctx) return null;
   const found = await findClip(w, which);
   if (!found) return null;
+  const blob = clipBlob(found.rec);
   try {
-    const buf = await ctx.decodeAudioData(await clipBlob(found.rec).arrayBuffer());
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
     const item = { buf, trim: found.rec.trim, gain: found.rec.gain || 1 };
     buffers.set(key, item);
     return item;
-  } catch {
-    return null;
+  } catch (e) {
+    // Some iPads can't decode a recording made on another device in the engine;
+    // the media player can still play it.
+    note(`engine could not decode the ${which} recording (${e && e.name ? e.name : 'error'})`);
+    return { blob, trim: found.rec.trim, gain: found.rec.gain || 1 };
   }
 }
 
@@ -260,26 +275,101 @@ function pickVoice() {
     || list[0];
 }
 
-export function speak(text, rate = state.settings.rate || 0.85) {
+// One attempt at speaking. Resolves 'started', 'error: …' or 'silent' (never began).
+function speakOnce(text, rate, my) {
   return new Promise((res) => {
-    if (!('speechSynthesis' in window) || !text) return res();
     const u = new SpeechSynthesisUtterance(text);
     const v = pickVoice();
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
     u.rate = rate;
-    u.onend = u.onerror = () => res();
+    let began = false;
+    let done = false;
+    const finish = (r) => { if (!done) { done = true; res(r); } };
+    u.onstart = () => { began = true; };
+    u.onend = () => finish('started');
+    u.onerror = (e) => finish(began ? 'started' : `error: ${e.error || 'unknown'}`);
     speaking = u; // keep a reference, or Safari can drop the utterance before it ends
-    if (speechSynthesis.paused) speechSynthesis.resume(); // Safari sometimes sticks after cancel()
+    if (speechSynthesis.paused) speechSynthesis.resume();
     speechSynthesis.speak(u);
-    setTimeout(res, 2000 + text.length * 180); // some iPads never fire onend
+    // Never began within 1.5 s: Safari dropped it. Otherwise allow time to finish
+    // (some iPads never fire onend).
+    setTimeout(() => { if (!began && my === token) finish('silent'); }, 1500);
+    setTimeout(() => finish(began ? 'started' : 'silent'), 2500 + text.length * 180);
   });
+}
+
+export async function speak(text, rate = state.settings.rate || 0.85) {
+  if (!('speechSynthesis' in window) || !text) return;
+  const my = token;
+  const since = performance.now() - cancelledAt;
+  if (since < 300) await wait(300 - since);
+  let r = await speakOnce(text, rate, my);
+  note(`voice "${text.slice(0, 20)}": ${r}`);
+  if (r !== 'started' && my === token) {
+    // Safari lost it: clear the queue, wait, and try once more.
+    speechSynthesis.cancel();
+    await wait(350);
+    if (my !== token) return;
+    r = await speakOnce(text, rate, my);
+    note(`voice retry: ${r}`);
+  }
 }
 
 // Say one part of a word: your recording if there is one, else the iPad voice.
 async function part(w, which) {
   const item = await bufferFor(w, which);
-  if (item) return playBuffer(item);
+  if (item && item.buf) { note(`${which}: your recording (engine)`); return playBuffer(item); }
+  if (item && item.blob) { note(`${which}: your recording (media player)`); return playMedia(item); }
+  note(`${which}: no recording, device voice`);
   return speak(which === 'word' ? w.word : w.sentence, which === 'word' ? 0.75 : undefined);
+}
+
+// Recordings the audio engine can't decode play through an ordinary media
+// player instead. iPadOS only lets a media player start from a tap, so one
+// player is unlocked on the first tap (see gestureUnlock) and reused.
+let clipEl = null;
+function unlockClipPlayer() {
+  if (clipEl) return;
+  clipEl = document.createElement('audio');
+  clipEl.setAttribute('playsinline', '');
+  clipEl.src = URL.createObjectURL(silentWav());
+  clipEl.play().then(() => clipEl.pause(), () => {});
+}
+
+function playMedia({ blob, trim, gain }) {
+  return new Promise((res) => {
+    if (!clipEl) return res();
+    const url = URL.createObjectURL(blob);
+    const [a, b] = trim || [0, 0];
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      clipEl.pause();
+      clipEl.ontimeupdate = clipEl.onended = clipEl.onerror = null;
+      playing = playing.filter((n) => n !== handle);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      res();
+    };
+    const handle = { stop: end };
+    playing.push(handle);
+    clipEl.src = url;
+    clipEl.volume = Math.min(1, gain || 1);
+    clipEl.onloadedmetadata = () => { try { clipEl.currentTime = a; } catch { /* ignore */ } };
+    clipEl.ontimeupdate = () => { if (b && clipEl.currentTime >= b) end(); };
+    clipEl.onended = end;
+    clipEl.onerror = () => { note('media player could not play the recording'); end(); };
+    clipEl.play().catch((e) => { note(`media player blocked (${e.name})`); end(); });
+    setTimeout(end, 15000);
+  });
+}
+
+// Runs exactly what "Hear it" does and reports each step.
+export async function traceWord(w) {
+  trace = [];
+  note(`engine ${ctx ? ctx.state : 'not started'}, silent player ${keepAlive ? (keepAlive.paused ? 'paused' : 'playing') : 'not started'}`);
+  await sayWord(w, 'look');
+  return trace.join(' → ');
 }
 
 // order: 'look' = word, sentence. 'test' = word, sentence, word (like a teacher).
