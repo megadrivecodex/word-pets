@@ -10,7 +10,7 @@ import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirt
 
 // Shown in Grown-ups, Settings, so we can tell which version a device is running.
 // Keep in step with VERSION in sw.js.
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 
 // Keep the last few errors for the sound check report (this device only).
 const errorLog = [];

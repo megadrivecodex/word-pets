@@ -29,6 +29,7 @@ export function unlock() {
 // unlocks both the audio engine and the device voice for the rest of the visit.
 export function gestureUnlock() {
   unlock();
+  keepAudioAwake();
   if (!ctx) return;
   try {
     const src = ctx.createBufferSource();
@@ -44,9 +45,45 @@ export function gestureUnlock() {
   }
 }
 
-// Coming back to the app after the iPad was locked or another app played sound.
+// iPadOS only lets Web Audio and speech reach the speakers or headphones once
+// the page has an active media session. Without one (nothing else playing,
+// such as Apple Music) the sound is silently dropped. A silent file looping
+// in an ordinary media player, started inside a tap, opens that session and
+// keeps it open while the app is on screen.
+let keepAlive = null;
+function silentWav() {
+  const sr = 8000;
+  const n = sr / 2; // half a second of silence
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * 2, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+function keepAudioAwake() {
+  try {
+    if (!keepAlive) {
+      keepAlive = document.createElement('audio');
+      keepAlive.src = URL.createObjectURL(silentWav());
+      keepAlive.loop = true;
+      keepAlive.preload = 'auto';
+      keepAlive.setAttribute('playsinline', '');
+      keepAlive.setAttribute('x-webkit-airplay', 'deny');
+      keepAlive.disableRemotePlayback = true;
+      if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Word Pets' });
+    }
+    if (keepAlive.paused && document.visibilityState === 'visible') keepAlive.play().catch(() => {});
+  } catch { /* ignore */ }
+}
+
+// Leaving the app: stop the silent loop. Coming back: the next tap restarts it,
+// and the engine is resumed after the iPad was locked or another app played sound.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+  if (document.visibilityState === 'hidden') { if (keepAlive) keepAlive.pause(); return; }
+  if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
 });
 
 // What the grown-ups sound check reports.
@@ -55,6 +92,7 @@ export function diagnose() {
     engine: ctx ? ctx.state : 'not started',
     rate: ctx ? ctx.sampleRate : 0,
     session: navigator.audioSession ? navigator.audioSession.type : 'not supported',
+    keepAlive: keepAlive ? (keepAlive.paused ? 'paused' : 'playing') : 'not started',
     speech: 'speechSynthesis' in window,
     voices: britishVoices().length,
   };
@@ -71,7 +109,8 @@ export async function testGameSound() {
   const t0 = ctx.currentTime;
   await wait(400);
   const moved = ctx.currentTime > t0;
-  return `engine ${ctx.state}, clock ${moved ? 'running' : 'stopped'}, ${ctx.sampleRate} Hz, audio session ${diagnose().session}`;
+  const d = diagnose();
+  return `engine ${ctx.state}, clock ${moved ? 'running' : 'stopped'}, ${ctx.sampleRate} Hz, audio session ${d.session}, silent player ${d.keepAlive}`;
 }
 
 // 2. A plain media player (an <audio> element), the way a web page plays a
