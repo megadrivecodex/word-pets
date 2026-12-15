@@ -53,10 +53,65 @@ document.addEventListener('visibilitychange', () => {
 export function diagnose() {
   return {
     engine: ctx ? ctx.state : 'not started',
-    silentOverride: !!navigator.audioSession,
+    rate: ctx ? ctx.sampleRate : 0,
+    session: navigator.audioSession ? navigator.audioSession.type : 'not supported',
     speech: 'speechSynthesis' in window,
     voices: britishVoices().length,
   };
+}
+
+// ---------- sound check: three separate paths, so we know which one fails ----------
+
+// 1. Game sounds (Web Audio). Plays a beep and reports whether the engine's
+//    clock moved: if it doesn't, the iPad never let the engine start.
+export async function testGameSound() {
+  gestureUnlock();
+  if (!ctx) return 'Web Audio is not available in this browser.';
+  tone(660, 0, 0.5, 'triangle', 0.3);
+  const t0 = ctx.currentTime;
+  await wait(400);
+  const moved = ctx.currentTime > t0;
+  return `engine ${ctx.state}, clock ${moved ? 'running' : 'stopped'}, ${ctx.sampleRate} Hz, audio session ${diagnose().session}`;
+}
+
+// 2. A plain media player (an <audio> element), the way a web page plays a
+//    music file. Must be called straight from the tap, before any waiting.
+let media;
+export function testMediaPlayer() {
+  const sr = 22050;
+  const n = Math.floor(sr * 0.5);
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const env = Math.min(1, i / 400, (n - i) / 400);
+    v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 520 * i / sr) * 12000 * env, true);
+  }
+  if (media) { media.pause(); URL.revokeObjectURL(media.src); }
+  media = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+  return media.play().then(() => 'played', (e) => `blocked (${e.name})`);
+}
+
+// 3. The device voice.
+export async function testVoice() {
+  gestureUnlock();
+  if (!('speechSynthesis' in window)) return 'not available';
+  const started = await new Promise((res) => {
+    const u = new SpeechSynthesisUtterance('Testing, one, two, three.');
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
+    u.onstart = () => res(true);
+    u.onerror = (e) => res(`error: ${e.error || 'unknown'}`);
+    speaking = u;
+    speechSynthesis.speak(u);
+    setTimeout(() => res(false), 3000);
+  });
+  return started === true ? `speaking (${britishVoices().length} English voices)`
+    : started === false ? `did not start within 3 seconds (${britishVoices().length} English voices)` : started;
 }
 
 export function stop() {

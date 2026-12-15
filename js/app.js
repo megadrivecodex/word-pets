@@ -8,6 +8,16 @@ import * as snd from './sound.js';
 import { PETS, WEARABLES, FOOD, ITEMS, petSVG, itemSVG, COIN } from './art.js';
 import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirthday } from './seasons.js';
 
+// Shown in Grown-ups, Settings, so we can tell which version a device is running.
+// Keep in step with VERSION in sw.js.
+const APP_VERSION = 6;
+
+// Keep the last few errors for the sound check report (this device only).
+const errorLog = [];
+const logError = (msg) => { errorLog.push(String(msg).slice(0, 160)); if (errorLog.length > 5) errorLog.shift(); };
+window.addEventListener('error', (e) => logError(e.message));
+window.addEventListener('unhandledrejection', (e) => logError(e.reason && (e.reason.message || e.reason)));
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const app = $('#app');
@@ -999,8 +1009,13 @@ function pSettings(el) {
       ${voices.map((v) => `<option ${v.name === state.settings.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
       <p class="note">For a better voice on iPad: Settings, Accessibility, Spoken Content, Voices, English (UK), and download an Enhanced or Premium voice.</p></div>
     <div class="field"><label for="rt">Speaking speed</label><input id="rt" type="range" min="0.6" max="1.1" step="0.05" value="${state.settings.rate}"></div>
-    <div class="row" style="justify-content:flex-start"><button class="btn" id="test">Sound check</button></div>
-    <p class="note" id="diag">Plays a chime, then the device voice, then reports what the iPad allows.</p>
+    <h3>Sound check</h3>
+    <p>Tap each test and note which ones you hear and the text that appears next to them.</p>
+    <div style="display:grid;gap:8px">
+      ${[['t1', '1. Game sound'], ['t2', '2. Media player'], ['t3', '3. Device voice']].map(([id, label]) => `<div class="row" style="justify-content:flex-start">
+        <button class="btn" id="${id}" style="min-width:11em">${label}</button><span class="note" id="${id}r">Not tested</span></div>`).join('')}
+    </div>
+    <p class="note" id="about"></p>
     <h3>Pet</h3>
     <div class="row" style="justify-content:flex-start"><button class="btn" id="chg">Choose a different pet or name</button></div>
     <p class="note">Her coins, clothes and food are kept.</p>
@@ -1025,14 +1040,16 @@ function pSettings(el) {
   };
   $('#vc').onchange = (e) => { state.settings.voice = e.target.value; save(); };
   $('#rt').oninput = (e) => { state.settings.rate = Number(e.target.value); saveSoon(); };
-  $('#test').onclick = async () => {
-    snd.sfx('right');
-    await new Promise((r) => setTimeout(r, 700));
-    await snd.speak('The giant had very big boots.');
-    const d = snd.diagnose();
-    $('#diag').textContent = `Sound engine: ${d.engine}. Silent-mode override: ${d.silentOverride ? 'yes' : 'not supported by this iPadOS'}. `
-      + `Device voice: ${d.speech ? `${d.voices} English voices` : 'not available'}.`;
-  };
+  const result = (id, text) => { $(`#${id}r`).textContent = text; };
+  $('#t1').onclick = async () => { result('t1', 'Testing…'); result('t1', await snd.testGameSound()); };
+  // The media test must start inside the tap, before anything else waits.
+  $('#t2').onclick = () => { const p = snd.testMediaPlayer(); result('t2', 'Testing…'); p.then((r) => result('t2', r)); };
+  $('#t3').onclick = async () => { result('t3', 'Testing…'); result('t3', await snd.testVoice()); };
+  const safari = (navigator.userAgent.match(/Version\/([\d.]+)/) || [])[1] || 'unknown';
+  const opened = navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'Home Screen icon'
+    : window.top !== window ? 'inside another page (such as the claude.ai preview)' : 'a browser tab';
+  $('#about').textContent = `Word Pets version ${APP_VERSION}. Safari ${safari}. Opened from: ${opened}. `
+    + `Address: ${location.host || 'local file'}. Last error: ${errorLog.length ? errorLog[errorLog.length - 1] : 'none'}.`;
   $('#chg').onclick = () => go(welcome, 'pet');
   $('#wipe').onclick = () => sheet(`<h2>Delete everything?</h2><p class="hint">This removes the pet, coins, progress, words and recordings from this device. Make a backup first if you might want them.</p>
     <div class="row"><button class="btn small" id="no">Cancel</button><button class="btn small" id="yes" style="background:#a3203f;color:#fff">Delete everything</button></div>`, (s, close) => {
