@@ -10,7 +10,7 @@ import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirt
 
 // Shown in Grown-ups, Settings, so we can tell which version a device is running.
 // Keep in step with VERSION in sw.js.
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 
 // Keep the last few errors for the sound check report (this device only).
 const errorLog = [];
@@ -1009,9 +1009,10 @@ function pSettings(el) {
       ${voices.map((v) => `<option ${v.name === state.settings.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
       <p class="note">For a better voice on iPad: Settings, Accessibility, Spoken Content, Voices, English (UK), and download an Enhanced or Premium voice.</p></div>
     <div class="field"><label for="rt">Speaking speed</label><input id="rt" type="range" min="0.6" max="1.1" step="0.05" value="${state.settings.rate}"></div>
-    <label style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" id="wk" style="width:24px;min-height:24px" ${state.settings.wakeUp === false ? '' : 'checked'}>
-      Wake Bluetooth headphones before each word</label>
-    <p class="note">After a few quiet seconds, Bluetooth headphones can miss the start of a sound. This adds a 0.4-second pause before a word, only when nothing has played for 3 seconds. Leave it on if she uses Bluetooth headphones.</p>
+    <div class="field"><label for="wk">Bluetooth headphones: chime before a word</label><select id="wk">
+      ${[[0, 'Off (speaker or wired headphones)'], [500, 'Chime, then 0.5 s'], [1000, 'Chime, then 1 s'], [1500, 'Chime, then 1.5 s'], [2000, 'Chime, then 2 s']].map(([v, l]) => `<option value="${v}" ${snd.wakeGap() === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <p class="note">Bluetooth headphones switch off after a few quiet seconds and miss the start of the next sound, which can be a whole word. When nothing has played for 3 seconds, a soft chime wakes them first. If the start of a word is still cut off, choose a longer gap.</p>
+      <div class="row" style="justify-content:flex-start"><button class="btn small" id="wkt">Try it: wait 5 seconds, then tap</button><span class="note" id="wktr"></span></div></div>
     <h3>Sound check</h3>
     <p>Tap each test and note which ones you hear and the text that appears next to them.</p>
     <div style="display:grid;gap:8px">
@@ -1043,7 +1044,15 @@ function pSettings(el) {
   };
   $('#vc').onchange = (e) => { state.settings.voice = e.target.value; save(); };
   $('#rt').oninput = (e) => { state.settings.rate = Number(e.target.value); saveSoon(); };
-  $('#wk').onchange = (e) => { state.settings.wakeUp = e.target.checked; save(); };
+  $('#wk').onchange = (e) => { state.settings.wakeGap = Number(e.target.value); delete state.settings.wakeUp; save(); };
+  $('#wkt').onclick = async () => {
+    const w = words()[0];
+    if (!w) return;
+    const r = $('#wktr');
+    r.textContent = `Playing “${w.word}”…`;
+    await snd.sayWord(w, 'word');
+    if ($('#wktr')) r.textContent = 'Did you hear the whole word? If the start was cut off, choose a longer gap.';
+  };
   // The screen may have changed by the time a test finishes.
   const result = (id, text) => { const r = $(`#${id}r`); if (r) r.textContent = text; };
   $('#t1').onclick = async () => { result('t1', 'Testing…'); result('t1', await snd.testGameSound()); };

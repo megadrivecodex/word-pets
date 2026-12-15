@@ -244,26 +244,26 @@ export function sfx(name) {
   lastSound = performance.now();
 }
 
-// Bluetooth headphones can still drop the start of a sound after a quiet
-// spell. If nothing has played for 3 seconds, a very quiet wake-up signal
-// (about -60 dBFS) plays for 0.4 s before the word, giving the link time to
-// come back. Settings can turn it off.
+// Bluetooth headphones that power down after a few quiet seconds miss the
+// start of the next sound, which for a short word is all of it. Inaudible
+// signals don't keep every pair awake, so after 3 seconds without sound a
+// soft chime plays first, then a pause, then the word. If the headphones eat
+// the start of the chime, nothing is lost. Settings: off, or the gap from the
+// chime to the word (0.5 to 2 s, default 1 s).
 let lastSound = 0;
+export function wakeGap() {
+  const s = state.settings;
+  if (s.wakeUp === false) return 0; // switched off in version 11
+  return s.wakeGap === undefined ? 1000 : s.wakeGap;
+}
 async function wakeOutput(my) {
-  if (state.settings.wakeUp === false || !ctx) return;
+  const gap = wakeGap();
+  if (!gap || !ctx) return;
   if (performance.now() - lastSound < 3000) return;
-  note('wake-up pause for headphones');
-  try {
-    const len = Math.floor(ctx.sampleRate * 0.4);
-    const b = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = b.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.001;
-    const src = ctx.createBufferSource();
-    src.buffer = b;
-    src.connect(ctx.destination);
-    src.start();
-  } catch { /* ignore */ }
-  await wait(400);
+  note(`chime, then ${(gap / 1000).toFixed(1)} s before the word`);
+  tone(784, 0, 0.35, 'sine', 0.12);
+  tone(1047, 0.12, 0.45, 'sine', 0.1);
+  await wait(gap);
   if (my === token) lastSound = performance.now();
 }
 
