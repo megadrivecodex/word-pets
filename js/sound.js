@@ -1,0 +1,227 @@
+// Word Pets sound: your recordings, the iPad's voice as a fallback,
+// and small synthesised effects. All playback goes through one AudioContext,
+// which iOS unlocks on the first tap.
+
+import { getClip, clipKey, putClip, state } from './store.js';
+
+let ctx;
+const buffers = new Map();
+let playing = [];
+let token = 0; // bumped by stop() so a running sequence gives up
+
+export function unlock() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+  // Silent utterance so iOS lets later speech start without a tap.
+  if (!unlock.spoke && 'speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+    unlock.spoke = true;
+  }
+}
+
+export function stop() {
+  token++;
+  playing.forEach((n) => { try { n.stop(); } catch { /* already stopped */ } });
+  playing = [];
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- effects ----------
+function tone(freq, start, dur, type = 'sine', vol = 0.18, slide = 0) {
+  const t = ctx.currentTime + start;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(ctx.destination);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+export function sfx(name) {
+  if (!ctx) return;
+  const n = {
+    tap: () => tone(660, 0, 0.06, 'triangle', 0.08),
+    key: () => tone(520 + Math.random() * 80, 0, 0.05, 'triangle', 0.07),
+    right: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.08, 0.25, 'triangle', 0.16)),
+    close: () => [440, 523].forEach((f, i) => tone(f, i * 0.12, 0.22, 'sine', 0.14)),
+    coin: () => { tone(988, 0, 0.08, 'square', 0.06); tone(1319, 0.08, 0.2, 'square', 0.06); },
+    cheer: () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.11, 0.3, 'triangle', 0.14)),
+    munch: () => [0, 0.14, 0.28].forEach((s) => tone(180, s, 0.08, 'sawtooth', 0.05, 0.6)),
+    slurp: () => tone(300, 0, 0.45, 'sine', 0.12, 2.2),
+    whoosh: () => tone(900, 0, 0.25, 'sine', 0.06, 0.3),
+  }[name];
+  if (n) n();
+}
+
+// ---------- recordings ----------
+async function bufferFor(key) {
+  if (buffers.has(key)) return buffers.get(key);
+  const rec = await getClip(key);
+  if (!rec || !ctx) return null;
+  try {
+    const buf = await ctx.decodeAudioData(await rec.blob.arrayBuffer());
+    const item = { buf, trim: rec.trim, gain: rec.gain || 1 };
+    buffers.set(key, item);
+    return item;
+  } catch {
+    return null;
+  }
+}
+
+export function forget(key) { buffers.delete(key); }
+
+function playBuffer({ buf, trim, gain }) {
+  return new Promise((res) => {
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.buffer = buf;
+    src.connect(g).connect(ctx.destination);
+    const [a, b] = trim || [0, buf.duration];
+    src.onended = () => { playing = playing.filter((n) => n !== src); res(); };
+    playing.push(src);
+    src.start(0, a, Math.max(0.05, b - a));
+  });
+}
+
+// ---------- the iPad's own voice ----------
+let voices = [];
+function loadVoices() { voices = 'speechSynthesis' in window ? speechSynthesis.getVoices() : []; }
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+
+export function britishVoices() {
+  loadVoices();
+  const gb = voices.filter((v) => /en[-_]GB/i.test(v.lang));
+  return gb.length ? gb : voices.filter((v) => /^en/i.test(v.lang));
+}
+
+function pickVoice() {
+  const list = britishVoices();
+  return list.find((v) => v.name === state.settings.voice)
+    || list.find((v) => /premium|enhanced/i.test(v.name))
+    || list[0];
+}
+
+export function speak(text, rate = state.settings.rate || 0.85) {
+  return new Promise((res) => {
+    if (!('speechSynthesis' in window) || !text) return res();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
+    u.rate = rate;
+    u.onend = u.onerror = () => res();
+    speechSynthesis.speak(u);
+    setTimeout(res, 2000 + text.length * 180); // some iPads never fire onend
+  });
+}
+
+// Say one part of a word: your recording if there is one, else the iPad voice.
+async function part(w, which) {
+  const item = await bufferFor(clipKey(w.id, which));
+  if (item) return playBuffer(item);
+  return speak(which === 'word' ? w.word : w.sentence, which === 'word' ? 0.75 : undefined);
+}
+
+// order: 'look' = word, sentence. 'test' = word, sentence, word (like a teacher).
+export async function sayWord(w, order = 'look') {
+  stop();
+  unlock();
+  const my = token;
+  const steps = order === 'test' ? ['word', 'sentence', 'word'] : order === 'word' ? ['word'] : ['word', 'sentence'];
+  for (let i = 0; i < steps.length; i++) {
+    if (my !== token) return;
+    if (steps[i] === 'sentence' && !w.sentence) continue;
+    await part(w, steps[i]);
+    if (my !== token) return;
+    if (i < steps.length - 1) await wait(450);
+  }
+}
+
+export async function hasClip(wordId, which) {
+  return !!(await getClip(clipKey(wordId, which)));
+}
+
+export async function playClip(wordId, which) {
+  stop();
+  unlock();
+  const item = await bufferFor(clipKey(wordId, which));
+  if (item) await playBuffer(item);
+}
+
+// ---------- recorder ----------
+let rec, chunks, stream;
+
+export async function startRecording() {
+  unlock();
+  if (!stream || !stream.active) {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  }
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.start();
+}
+
+// Stops, trims silence at both ends, normalises to -1 dBFS peak, saves.
+export async function stopRecording(wordId, which) {
+  if (!rec) return null;
+  const done = new Promise((r) => { rec.onstop = r; });
+  rec.stop();
+  await done;
+  const blob = new Blob(chunks, { type: rec.mimeType || 'audio/mp4' });
+  rec = null;
+  const info = await analyse(blob);
+  const key = clipKey(wordId, which);
+  await putClip(key, { blob, ...info });
+  forget(key);
+  return info;
+}
+
+export const isRecording = () => !!rec;
+
+// Close the microphone when leaving the recording screen.
+export function releaseMic() {
+  if (rec) { try { rec.stop(); } catch { /* ignore */ } rec = null; }
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+}
+
+async function analyse(blob) {
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const d = buf.getChannelData(0);
+    const win = Math.max(1, Math.floor(buf.sampleRate * 0.01));
+    let peak = 0;
+    const rms = [];
+    for (let i = 0; i < d.length; i += win) {
+      let s = 0;
+      for (let j = i; j < Math.min(i + win, d.length); j++) { s += d[j] * d[j]; peak = Math.max(peak, Math.abs(d[j])); }
+      rms.push(Math.sqrt(s / win));
+    }
+    const top = Math.max(...rms);
+    const thr = Math.max(top * 0.08, 0.004);
+    const first = rms.findIndex((v) => v > thr);
+    let last = rms.length - 1;
+    while (last > 0 && rms[last] <= thr) last--;
+    const a = Math.max(0, first * 0.01 - 0.08);
+    const b = Math.min(buf.duration, (last + 1) * 0.01 + 0.18);
+    return { trim: first < 0 ? [0, buf.duration] : [a, b], gain: peak > 0 ? Math.min(6, 0.89 / peak) : 1, length: b - a };
+  } catch {
+    return { trim: null, gain: 1, length: 0 };
+  }
+}

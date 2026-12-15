@@ -1,1 +1,42 @@
-# word-pets
+# Word Pets
+
+A spelling game for the iPad. The child looks after a pet (rabbit, cat or giraffe) and earns coins by practising the week's spellings. Coins buy food, drinks and clothes for the pet.
+
+Everything is stored on the device: no account, no server, no analytics. Words and recordings move between devices as a file sent by AirDrop.
+
+## What's in it
+
+- **Practise**: look, say, cover, write, check. Five words at a time, trickiest first.
+- **Quiz**: hear the word, a sentence, then the word again; spell it. The target is last score plus one.
+- **Writing**: tasks done on paper, approved by a grown-up.
+- **Shop and dress up**: food and drinks fill the pet's meters; hats, glasses and neckwear stay.
+- **Grown-ups** (times-table question to open): words and sentences, voice recording with automatic trim and levelling, writing tasks, progress and school test scores, send a week by AirDrop, full backup.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `index.html` | The page |
+| `css/app.css` | All styles |
+| `js/app.js` | Screens and game rules |
+| `js/store.js` | Saving, recordings (IndexedDB), week files and backups |
+| `js/sound.js` | Recording, playback, device voice, sound effects |
+| `js/art.js` | Pets and items, drawn as SVG |
+| `sw.js` | Offline support. Change `VERSION` whenever you publish new files |
+| `fonts/` | Andika (SIL Open Font Licence), letter shapes made for early readers |
+
+## Run it on your computer
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000. Microphone recording needs HTTPS, or `localhost`.
+
+## Put it on the iPad
+
+It has to be served over HTTPS for the microphone and offline support to work. Any static host works (GitHub Pages, Cloudflare Pages, Netlify). Then, on each device:
+
+1. Open the address in Safari.
+2. Share, Add to Home Screen.
+3. Always open it from the Home Screen icon. The Home Screen app keeps its own storage, separate from Safari's.
