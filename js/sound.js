@@ -243,15 +243,57 @@ async function bufferFor(w, which) {
 // After a new recording any cached copy may be out of date.
 export function forgetAll() { buffers.clear(); }
 
-function playBuffer({ buf, trim, gain }) {
+function peakOf(buf, a, b) {
+  const sr = buf.sampleRate;
+  let p = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    const i1 = Math.min(d.length, Math.ceil(b * sr));
+    for (let i = Math.max(0, Math.floor(a * sr)); i < i1; i++) { const v = Math.abs(d[i]); if (v > p) p = v; }
+  }
+  return p;
+}
+const dbfs = (p) => (p > 0 ? `${Math.round(20 * Math.log10(p))} dBFS` : 'silent');
+
+// Plays a decoded recording. The trim and level are checked against the audio
+// as this device decoded it, not trusted from the device that recorded it:
+// a trim that lands on silence plays the whole clip, and the level is set
+// from the peak measured here. Returns false if the recording holds no sound.
+function playBuffer({ buf }) {
+  const whole = peakOf(buf, 0, buf.duration);
+  if (whole < 0.001) {
+    note(`recording is silent (${buf.duration.toFixed(2)} s, peak ${dbfs(whole)})`);
+    return Promise.resolve(false);
+  }
+  // Find the speech on this device: first and last 10 ms windows above a
+  // threshold 22 dB under the peak, with a little room either side.
+  const sr = buf.sampleRate;
+  const d = buf.getChannelData(0);
+  const win = Math.max(1, Math.floor(sr * 0.01));
+  const thr = whole * 0.08;
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < d.length; i += win) {
+    let m = 0;
+    for (let j = i; j < Math.min(i + win, d.length); j++) m = Math.max(m, Math.abs(d[j]));
+    if (m > thr) { if (first < 0) first = i; last = i + win; }
+  }
+  const a = first < 0 ? 0 : Math.max(0, first / sr - 0.08);
+  const b = last < 0 ? buf.duration : Math.min(buf.duration, last / sr + 0.18);
+  const gain = Math.min(8, 0.89 / whole);
+  note(`clip ${buf.duration.toFixed(2)} s, ${sr} Hz, peak ${dbfs(whole)}, playing ${a.toFixed(2)}–${b.toFixed(2)} s, +${Math.round(20 * Math.log10(gain))} dB`);
   return new Promise((res) => {
     const src = ctx.createBufferSource();
     const g = ctx.createGain();
     g.gain.value = gain;
     src.buffer = buf;
     src.connect(g).connect(ctx.destination);
-    const [a, b] = trim || [0, buf.duration];
-    src.onended = () => { playing = playing.filter((n) => n !== src); res(); };
+    const t0 = ctx.currentTime;
+    src.onended = () => {
+      playing = playing.filter((n) => n !== src);
+      note(`played ${(ctx.currentTime - t0).toFixed(2)} s`);
+      res(true);
+    };
     playing.push(src);
     src.start(0, a, Math.max(0.05, b - a));
   });
@@ -318,7 +360,12 @@ export async function speak(text, rate = state.settings.rate || 0.85) {
 // Say one part of a word: your recording if there is one, else the iPad voice.
 async function part(w, which) {
   const item = await bufferFor(w, which);
-  if (item && item.buf) { note(`${which}: your recording (engine)`); return playBuffer(item); }
+  if (item && item.buf) {
+    note(`${which}: your recording (engine)`);
+    if (await playBuffer(item)) return;
+    note(`${which}: using the device voice instead`);
+    return speak(which === 'word' ? w.word : w.sentence, which === 'word' ? 0.75 : undefined);
+  }
   if (item && item.blob) { note(`${which}: your recording (media player)`); return playMedia(item); }
   note(`${which}: no recording, device voice`);
   return speak(which === 'word' ? w.word : w.sentence, which === 'word' ? 0.75 : undefined);
@@ -362,6 +409,21 @@ function playMedia({ blob, trim, gain }) {
     clipEl.play().catch((e) => { note(`media player blocked (${e.name})`); end(); });
     setTimeout(end, 15000);
   });
+}
+
+// Plays a word's recording through the media player instead of the engine,
+// for comparison in the sound check.
+export async function traceMedia(w) {
+  stop();
+  trace = [];
+  const found = await findClip(w, 'word');
+  if (!found) return 'No recording for this word.';
+  const blob = clipBlob(found.rec);
+  note(`recording ${(blob.size / 1024).toFixed(0)} KB, ${blob.type || 'unknown type'}`);
+  const t0 = performance.now();
+  await playMedia({ blob, trim: null, gain: 1 });
+  note(`media player ran for ${((performance.now() - t0) / 1000).toFixed(2)} s`);
+  return trace.join(' → ');
 }
 
 // Runs exactly what "Hear it" does and reports each step.
