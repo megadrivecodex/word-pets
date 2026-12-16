@@ -66,12 +66,46 @@ The app keeps its own storage, separate from the Home Screen version.
 3. Check everything is there before removing the old Home Screen icon:
    removing it deletes its data.
 
+## Automatic sync between the iPad and iPhone
+
+Once linked, words, tasks and recordings you set on the iPhone reach the iPad
+by themselves, and Ady's progress (results, coins, pet) comes back to the
+iPhone. It goes through a folder in iCloud Drive, so both devices must be
+signed in to iCloud Drive with the same Apple ID. It needs no extra Xcode
+setting and works with a free Apple ID.
+
+After updating to this version, rebuild the app on both devices (in Terminal,
+`cd word-pets && git pull`, then `cd ios && xcodegen`, then press Run in Xcode).
+
+1. In the Files app, make a folder in iCloud Drive called `Word Pets`.
+2. On the iPad, first make sure her pet and progress are in the app (see above).
+   Then Grown-ups, Send and back up, tap **This is Ady's iPad** and choose the
+   folder.
+3. On the iPhone, the same place, tap **This is my iPhone** and choose the same
+   folder. The iPhone's pet, coins and results are replaced with the iPad's;
+   its recordings are kept.
+
+When things move:
+
+- iPhone to iPad: a few seconds after each change. The iPad takes it in when
+  Word Pets opens, and every 30 seconds while she's on the pet screen. Never in
+  the middle of a game.
+- iPad to iPhone: a few seconds after each change. The iPhone takes it in when
+  Word Pets opens, when you open Progress, and every 30 seconds while Progress
+  is open.
+- iCloud Drive itself can add from a few seconds to a few minutes.
+
+Rules: the iPad is the master copy. Change words on the iPhone, not the iPad.
+Only the iPhone's current week is sent. Bonus coins given on the iPhone are
+added on the iPad once. Grown-ups, Send and back up shows when each device last
+checked, sent and received, and any problem.
+
 ## Files
 
 | Path | What it is |
 |---|---|
 | `project.yml` | XcodeGen project description: name, bundle ID, Info.plist settings |
-| `WordPets/WordPetsApp.swift` | The whole app: audio session, game view, share sheet, microphone |
+| `WordPets/WordPetsApp.swift` | The whole app: audio session, game view, share sheet, microphone, sync folder |
 | `WordPets/Assets.xcassets` | App icon |
 
 If a build fails, copy the first red error from Xcode's Issue navigator

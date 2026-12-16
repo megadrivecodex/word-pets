@@ -5,12 +5,13 @@ import {
   orphanClips, assignClip,
 } from './store.js';
 import * as snd from './sound.js';
+import * as sync from './sync.js';
 import { PETS, WEARABLES, FOOD, ITEMS, petSVG, itemSVG, COIN } from './art.js';
 import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirthday } from './seasons.js';
 
 // Shown in Grown-ups, Settings, so we can tell which version a device is running.
 // Keep in step with VERSION in sw.js.
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 
 // Keep the last few errors for the sound check report (this device only).
 const errorLog = [];
@@ -51,13 +52,17 @@ document.addEventListener('keydown', (e) => {
 // Safari treats only these as a tap that may start sound (not pointerdown).
 ['touchend', 'click', 'keydown'].forEach((t) => document.addEventListener(t, () => snd.gestureUnlock(), { capture: true, passive: true }));
 
+let screen = null; // the screen showing now, so sync knows when it may redraw
+
 function go(fn, ...args) {
   snd.stop();
   snd.releaseMic();
   keyHandler = null;
   layer.innerHTML = '';
+  screen = fn;
   fn(...args);
   window.scrollTo(0, 0);
+  if (fn === home) syncSoon();
 }
 
 // ---------- small shared pieces ----------
@@ -154,10 +159,10 @@ function diffHTML(typed, word) {
 }
 
 // ---------- on-screen keyboard ----------
-const LAYOUTS = { abc: ['abcdefg', 'hijklmn', 'opqrstu', 'vwxyz'], qwerty: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'] };
+const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 
 function keyboardHTML() {
-  const rows = LAYOUTS[state.settings.keys] || LAYOUTS.abc;
+  const rows = KEY_ROWS;
   return `<div class="keys" id="keys">${rows.map((r, i) => `<div class="krow">${[...r].map((k) => `<button class="key" data-k="${k}">${k}</button>`).join('')}${i === rows.length - 1 ? '<button class="key del" data-k="del" aria-label="Rub out">rub out</button>' : ''}</div>`).join('')}</div>`;
 }
 
@@ -736,8 +741,11 @@ const PTABS = [['words', 'Words'], ['record', 'Record'], ['tasks', 'Writing task
 let saveTimer;
 const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); };
 
+let parentTab = 'words';
 function parent(tab = 'words') {
   persist();
+  screen = parent;
+  parentTab = tab;
   app.innerHTML = `<div class="bar"><button class="btn small" id="back">${ICON.back} Back to game</button><h1>Grown-ups</h1></div>
     <section class="parent">
       <div class="tabs" role="tablist">${PTABS.map(([k, l]) => `<button class="tab" role="tab" aria-selected="${k === tab}" data-tab="${k}">${l}</button>`).join('')}</div>
@@ -746,6 +754,7 @@ function parent(tab = 'words') {
   $('#back').onclick = () => go(state.pet ? home : () => welcome());
   $$('[data-tab]').forEach((b) => { b.onclick = () => { snd.releaseMic(); parent(b.dataset.tab); }; });
   ({ words: pWords, record: pRecord, tasks: pTasks, progress: pProgress, send: pSend, settings: pSettings })[tab]($('#pbody'));
+  if (tab === 'progress' && sync.role() === 'grownup') syncSoon();
 }
 
 function pWords(el) {
@@ -928,6 +937,7 @@ function pProgress(el) {
   const time = (ms) => { const d = new Date(ms); return `${ukDate(localDate(d))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const best = (id) => { const q = (state.stats[id] || { quizzes: [] }).quizzes; return q.length ? Math.max(...q.map((x) => x.score)) + '/' + q[0].total : '–'; };
   el.innerHTML = `<div style="display:grid;gap:16px">
+    ${sync.role() === 'grownup' ? `<div class="row" style="justify-content:flex-start"><span class="note" id="synced">${esc(syncLine())}</span><button class="btn small" id="syncnow">Check now</button></div>` : ''}
     <h2>${esc(w.label || 'This week')}</h2>
     <div class="field"><label for="ss">School test result this week (out of ${list.length || 10})</label>
       <input id="ss" type="number" min="0" max="${list.length || 10}" value="${w.schoolScore ?? ''}" style="max-width:8em"></div>
@@ -940,8 +950,14 @@ function pProgress(el) {
     <h3>Coins</h3>
     <div class="row" style="justify-content:flex-start"><span>She has ${state.coins} coins.</span><button class="btn small" id="bonus">Give 5 bonus coins</button></div>
     </div>`;
+  const sn = $('#syncnow');
+  if (sn) sn.onclick = async () => { sn.disabled = true; await syncAndRedraw(); if ($('#synced')) { $('#synced').textContent = syncLine(); $('#syncnow').disabled = false; } };
   $('#ss').oninput = (e) => { w.schoolScore = e.target.value === '' ? null : Number(e.target.value); saveSoon(); };
-  $('#bonus').onclick = () => { addCoins(5); pProgress(el); toast('5 coins added.'); };
+  $('#bonus').onclick = () => {
+    if (sync.role() === 'grownup') { sync.giveBonus(5); toast('5 coins added. They reach the iPad with the next sync.'); }
+    else { addCoins(5); toast('5 coins added.'); }
+    pProgress(el);
+  };
 }
 
 // Running inside the Word Pets app for iPad and iPhone (see ios/).
@@ -971,9 +987,57 @@ async function shareFile(file) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
+// "Ady's iPad" or "the child's iPad", for the sync screens.
+const childDevice = () => (childName() ? `${childName()}'s` : "the child's");
+
+function syncLine() {
+  const i = sync.info();
+  const t = (ms) => { if (!ms) return 'never'; const d = new Date(ms); const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; return localDate(d) === localDate() ? hm : `${ukDate(localDate(d))} ${hm}`; };
+  if (!sync.role()) return 'Not linked.';
+  const who = sync.role() === 'child' ? `${childDevice()} device` : "the grown-up's device";
+  const got = sync.role() === 'child' ? `New words last arrived: ${t(i.appliedWeekAt)}.` : `Progress last arrived: ${t(i.progressAt)}.`;
+  return `Linked as ${who}, folder “${i.folder || '?'}”. Last checked: ${t(i.checkedAt)}. ${got} Last sent: ${t(i.sentAt)}.${i.error ? ` Problem: ${i.error}` : ''}`;
+}
+
+function syncHTML() {
+  if (!sync.available()) {
+    return `<h2>Automatic sync</h2><p class="note">Automatic sync between the iPad and iPhone works in the Word Pets app, not in Safari.</p>`;
+  }
+  if (!sync.role()) {
+    return `<h2>Automatic sync</h2>
+    <p>Link both devices to the same folder in iCloud Drive. Words and recordings you set on your iPhone then reach the iPad by themselves, and her progress comes back to your iPhone.</p>
+    <ol style="margin:0;padding-left:1.3em;display:grid;gap:4px"><li>In the Files app, make a folder in iCloud Drive called <b>Word Pets</b>. Both devices must use the same Apple ID for iCloud Drive.</li>
+      <li>On the iPad, tap <b>This is ${esc(childDevice())} iPad</b> and choose that folder.</li>
+      <li>On your iPhone, tap <b>This is my iPhone</b> and choose the same folder.</li></ol>
+    <p class="note">The iPad's progress is the master copy: when you link your iPhone, its pet, coins and results are replaced with the iPad's. Your recordings on the iPhone are kept.</p>
+    <div class="row" style="justify-content:flex-start"><button class="btn go" id="linkc">This is ${esc(childDevice())} iPad</button><button class="btn" id="linkg">This is my iPhone</button></div>`;
+  }
+  return `<h2>Automatic sync</h2>
+    <p class="note" id="synced">${esc(syncLine())}</p>
+    <p class="note">${sync.role() === 'child' ? 'New words arrive when she is on the pet screen (checked every 30 seconds) or when Word Pets is opened.' : 'Changes you make here are sent a few seconds later. Her progress arrives when you open Word Pets or the Progress tab.'}</p>
+    <div class="row" style="justify-content:flex-start"><button class="btn" id="syncnow">Check now</button><button class="btn small" id="unlink">Stop syncing on this device</button></div>`;
+}
+
+function bindSync(el) {
+  const redraw = () => pSend(el);
+  const link = (r) => async () => {
+    try {
+      const name = await sync.link(r);
+      if (name) toast(`Linked to “${name}”.`, 3500);
+    } catch (e) { toast(e.message || 'Could not link the folder.', 4000); }
+    snd.forgetAll();
+    if (screen === parent && parentTab === 'send') redraw();
+  };
+  if ($('#linkc')) $('#linkc').onclick = link('child');
+  if ($('#linkg')) $('#linkg').onclick = link('grownup');
+  if ($('#syncnow')) $('#syncnow').onclick = async () => { $('#syncnow').disabled = true; await syncAndRedraw(); if (screen === parent && parentTab === 'send') redraw(); };
+  if ($('#unlink')) $('#unlink').onclick = async () => { await sync.unlink(); toast('Sync stopped on this device. Nothing was deleted.', 3500); redraw(); };
+}
+
 function pSend(el) {
   el.innerHTML = `<div style="display:grid;gap:14px">
-    <h2>Send this week to the iPad</h2>
+    ${syncHTML()}
+    <h2>Send this week to the iPad by AirDrop</h2>
     <p>Everything is stored on each device, with no account or server. To move this week's words and your recordings from your iPhone to the iPad:</p>
     <ol style="margin:0;padding-left:1.3em;display:grid;gap:4px"><li>On the iPhone, tap <b>Send this week</b> and choose AirDrop, then the iPad.</li>
       <li>On the iPad, open Word Pets, go to Grown-ups, Send and back up, then tap <b>Load a file</b> and pick the file from Downloads.</li></ol>
@@ -990,6 +1054,7 @@ function pSend(el) {
     try { await shareFile(await makePack()); } finally { b.disabled = false; }
   };
   $('#backup').onclick = async () => shareFile(await makeBackup());
+  bindSync(el);
   $('#load').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -1006,9 +1071,6 @@ function pSettings(el) {
   el.innerHTML = `<div style="display:grid;gap:14px">
     <h2>Settings</h2>
     <div class="field"><label for="cn">Child's name (stays on this device)</label><input id="cn" value="${esc(state.child.name)}" maxlength="20"></div>
-    <div class="field"><label for="kb">Letter keys</label><select id="kb">
-      <option value="abc" ${state.settings.keys === 'abc' ? 'selected' : ''}>a b c order (easier to find letters)</option>
-      <option value="qwerty" ${state.settings.keys === 'qwerty' ? 'selected' : ''}>q w e r t y (like a real keyboard)</option></select></div>
     <div class="field"><label for="th">Seasonal theme</label><select id="th">
       <option value="">Automatic, by date (now: ${esc(THEMES[currentTheme('', state.settings.birthday)].name)})</option>
       ${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${state.settings.theme === k ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
@@ -1040,7 +1102,6 @@ function pSettings(el) {
     <h3 class="danger">Start again</h3>
     <div class="row" style="justify-content:flex-start"><button class="btn" id="wipe">Delete everything on this device</button></div></div>`;
   $('#cn').oninput = (e) => { state.child.name = e.target.value.trim(); saveSoon(); };
-  $('#kb').onchange = (e) => { state.settings.keys = e.target.value; save(); };
   const setBday = () => {
     const d = Number($('#bdd').value);
     const m = Number($('#bdm').value);
@@ -1091,7 +1152,7 @@ function pSettings(el) {
   const opened = inApp() ? 'the Word Pets app'
     : navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'Home Screen icon'
     : window.top !== window ? 'inside another page (such as the claude.ai preview)' : 'a browser tab';
-  $('#about').textContent = `Word Pets version ${APP_VERSION}. Safari ${safari}. Opened from: ${opened}. `
+  $('#about').textContent = `Word Pets version ${APP_VERSION}. Safari ${safari}. Opened from: ${opened}. Sync: ${sync.role() || 'off'}. `
     + `Address: ${location.host || 'local file'}. Last error: ${errorLog.length ? errorLog[errorLog.length - 1] : 'none'}.`;
   $('#chg').onclick = () => go(welcome, 'pet');
   $('#wipe').onclick = () => sheet(`<h2>Delete everything?</h2><p class="hint">This removes the pet, coins, progress, words and recordings from this device. Make a backup first if you might want them.</p>
@@ -1099,6 +1160,7 @@ function pSettings(el) {
     $('#no', s).onclick = close;
     $('#yes', s).onclick = async () => {
       localStorage.removeItem('wordpets.v1');
+      await sync.unlink(); // so an empty game isn't sent to the other device
       try { indexedDB.deleteDatabase('wordpets'); } catch { /* ignore */ }
       location.reload();
     };
@@ -1107,8 +1169,34 @@ function pSettings(el) {
 
 // ---------- start ----------
 load();
+sync.start();
 applyTheme(theme(), $('#scene'));
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-if (state.pet) home(); else welcome();
+// ---------- sync (in the app, once linked; see sync.js) ----------
+// Takes in the other device's changes and redraws the screen if it's safe:
+// the child's device only on the pet screen, never in the middle of a game.
+async function syncAndRedraw() {
+  const changed = await sync.syncNow();
+  if (!changed) return;
+  snd.forgetAll();
+  if (screen === home) go(home);
+  else if (screen === parent) parent(parentTab);
+}
+let syncTimer;
+function syncSoon() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { if (sync.role() === 'child' ? screen === home : screen === home || screen === parent) syncAndRedraw(); }, 500);
+}
+setInterval(() => {
+  if (document.hidden) return;
+  if (sync.role() === 'child' && screen === home) syncAndRedraw();
+  if (sync.role() === 'grownup' && screen === parent && parentTab === 'progress') syncAndRedraw();
+}, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sync.flush();
+  else syncSoon();
+});
+
+if (state.pet) go(home); else welcome();

@@ -8,11 +8,14 @@
 //   - keeps the audio output running with noise at about -80 dBFS, so
 //     Bluetooth headphones are less likely to power the link down between words;
 //   - grants the microphone to the game without asking on every visit;
-//   - opens the share sheet (AirDrop) for week files and backups.
+//   - opens the share sheet (AirDrop) for week files and backups;
+//   - reads and writes a folder in iCloud Drive that the iPad and iPhone
+//     both link to, so words and progress sync by themselves.
 
 import SwiftUI
 import WebKit
 import AVFoundation
+import UniformTypeIdentifiers
 
 @main
 struct WordPetsApp: App {
@@ -120,6 +123,7 @@ struct GameView: UIViewRepresentable {
         // Lets the game know it is running inside the app.
         config.applicationNameForUserAgent = "WordPetsApp/1.0"
         config.userContentController.add(context.coordinator, name: "share")
+        config.userContentController.addScriptMessageHandler(context.coordinator.sync, contentWorld: .page, name: "sync")
 
         let web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = context.coordinator
@@ -129,6 +133,7 @@ struct GameView: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.allowsBackForwardNavigationGestures = false
         context.coordinator.webView = web
+        context.coordinator.sync.webView = web
         web.load(URLRequest(url: Self.home))
         return web
     }
@@ -137,6 +142,7 @@ struct GameView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
         weak var webView: WKWebView?
+        let sync = SyncFolder()
 
         // The game asks for the microphone (Grown-ups, Record): grant it.
         // iOS still asks once, using the text in Info.plist.
@@ -191,5 +197,139 @@ struct GameView: UIViewRepresentable {
             while let presented = top?.presentedViewController { top = presented }
             return top
         }
+    }
+}
+
+// MARK: - Sync folder
+
+/// A folder the user picks once (in iCloud Drive), shared by the iPad and the
+/// iPhone. The game asks this to pick the folder, and to read and write its
+/// two sync files. Works with a free Apple ID: it needs no iCloud capability,
+/// only the access the user grants by picking the folder.
+final class SyncFolder: NSObject, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate {
+    weak var webView: WKWebView?
+    private let bookmarkKey = "syncFolderBookmark"
+    private var pickReply: ((Any?, String?) -> Void)?
+    private let queue = DispatchQueue(label: "word-pets.sync")
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
+            replyHandler(nil, "Bad request"); return
+        }
+        // Only a plain file name inside the folder.
+        let name = ((body["name"] as? String) ?? "").replacingOccurrences(of: "/", with: "-")
+        switch op {
+        case "pick":
+            pick(replyHandler)
+        case "forget":
+            UserDefaults.standard.removeObject(forKey: bookmarkKey)
+            replyHandler(true, nil)
+        case "read":
+            queue.async {
+                let (text, failure) = self.read(name)
+                DispatchQueue.main.async { replyHandler(text, failure) }
+            }
+        case "write":
+            let text = (body["text"] as? String) ?? ""
+            queue.async {
+                let failure = self.write(name, text)
+                DispatchQueue.main.async { replyHandler(failure == nil, failure) }
+            }
+        default:
+            replyHandler(nil, "Unknown request")
+        }
+    }
+
+    // MARK: Picking the folder
+
+    private func pick(_ reply: @escaping (Any?, String?) -> Void) {
+        pickReply?(nil, nil)
+        pickReply = reply
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder])
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        guard let top = topController() else { finishPick(nil, "Couldn't show the folder picker."); return }
+        top.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { finishPick(nil, nil); return }
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        do {
+            // Remembers the folder, and the right to use it, across launches.
+            let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+            finishPick(url.lastPathComponent, nil)
+        } catch {
+            finishPick(nil, "Couldn't keep access to that folder: \(error.localizedDescription)")
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishPick(nil, nil)
+    }
+
+    private func finishPick(_ name: String?, _ failure: String?) {
+        let reply = pickReply
+        pickReply = nil
+        reply?(name, failure)
+    }
+
+    // MARK: Reading and writing
+
+    private func folderURL() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        if stale {
+            let ok = url.startAccessingSecurityScopedResource()
+            if let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+                UserDefaults.standard.set(fresh, forKey: bookmarkKey)
+            }
+            if ok { url.stopAccessingSecurityScopedResource() }
+        }
+        return url
+    }
+
+    /// The file's text, or nil if it isn't there yet. Runs off the main thread:
+    /// iCloud Drive may have to download the file first.
+    private func read(_ name: String) -> (String?, String?) {
+        guard let folder = folderURL() else { return (nil, "The sync folder can't be found. Link it again.") }
+        guard folder.startAccessingSecurityScopedResource() else { return (nil, "No access to the sync folder. Link it again.") }
+        defer { folder.stopAccessingSecurityScopedResource() }
+        let file = folder.appendingPathComponent(name)
+        try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+        var text: String?
+        var coordError: NSError?
+        // A coordinated read waits for iCloud Drive to bring the latest copy.
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordError) { url in
+            if let data = try? Data(contentsOf: url) { text = String(data: data, encoding: .utf8) }
+        }
+        if let e = coordError, !(e.domain == NSCocoaErrorDomain && (e.code == NSFileNoSuchFileError || e.code == NSFileReadNoSuchFileError)) {
+            return (nil, e.localizedDescription)
+        }
+        return (text, nil)
+    }
+
+    private func write(_ name: String, _ text: String) -> String? {
+        guard let folder = folderURL() else { return "The sync folder can't be found. Link it again." }
+        guard folder.startAccessingSecurityScopedResource() else { return "No access to the sync folder. Link it again." }
+        defer { folder.stopAccessingSecurityScopedResource() }
+        let file = folder.appendingPathComponent(name)
+        var failure: String?
+        var coordError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: file, options: .forReplacing, error: &coordError) { url in
+            do { try Data(text.utf8).write(to: url, options: .atomic) } catch { failure = error.localizedDescription }
+        }
+        return coordError?.localizedDescription ?? failure
+    }
+
+    private func topController() -> UIViewController? {
+        var top = webView?.window?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
     }
 }

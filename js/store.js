@@ -67,7 +67,7 @@ function fresh() {
     weeks: [w],
     current: w.id,
     stats: {},
-    settings: { keys: 'abc', voice: '', rate: 0.85, theme: '', birthday: '' },
+    settings: { voice: '', rate: 0.85, theme: '', birthday: '' },
     birthdayGift: 0,
     seenSeason: '',
   };
@@ -89,8 +89,13 @@ export function load() {
   return state;
 }
 
+// Called after anything is saved, so sync can send the change (see sync.js).
+let onChange = () => {};
+export function whenChanged(fn) { onChange = fn; }
+
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage full or blocked */ }
+  onChange('state');
 }
 
 export function replaceState(next) {
@@ -167,8 +172,8 @@ async function tx(mode, fn) {
 
 export const clipKey = (wordId, part) => `${wordId}/${part}`;
 export const getClip = (key) => tx('readonly', (s) => s.get(key)).catch(() => undefined);
-export const putClip = (key, rec) => tx('readwrite', (s) => s.put(rec, key));
-export const delClip = (key) => tx('readwrite', (s) => s.delete(key));
+export const putClip = (key, rec) => tx('readwrite', (s) => s.put(rec, key)).then((r) => { onChange('clip'); return r; });
+export const delClip = (key) => tx('readwrite', (s) => s.delete(key)).then((r) => { onChange('clip'); return r; });
 export const allClipKeys = () => tx('readonly', (s) => s.getAllKeys()).catch(() => []);
 
 // A recording is kept as raw audio data with its type and the text it says.
@@ -256,7 +261,9 @@ const packClip = async (rec, text) => {
   return { type: blob.type, trim: rec.trim, gain: rec.gain, text: rec.text || text || '', b64: await toB64(blob) };
 };
 
-export async function makePack(w = week()) {
+// A week's words, tasks and recordings. The week file sent by AirDrop leaves
+// out the school test result; sync keeps it (keepScore).
+export async function packWeek(w = week(), keepScore = false) {
   const audio = {};
   for (const x of w.words) {
     for (const part of ['word', 'sentence']) {
@@ -265,7 +272,11 @@ export async function makePack(w = week()) {
       if (found) audio[clipKey(x.id, part)] = await packClip(found.rec, partText(x, part));
     }
   }
-  const pack = { app: 'word-pets', kind: 'week', v: 1, week: { ...w, schoolScore: null }, audio };
+  return { app: 'word-pets', kind: 'week', v: 1, week: { ...w, schoolScore: keepScore ? w.schoolScore : null }, audio };
+}
+
+export async function makePack(w = week()) {
+  const pack = await packWeek(w);
   return new File([JSON.stringify(pack)], `spellings-${w.created}.json`, { type: 'application/json' });
 }
 
@@ -279,28 +290,39 @@ export async function makeBackup() {
   return new File([JSON.stringify(pack)], `word-pets-backup-${localDate()}.json`, { type: 'application/json' });
 }
 
-// Returns a short description of what was loaded.
-export async function readPack(file) {
-  const pack = JSON.parse(await file.text());
-  if (pack.app !== 'word-pets') throw new Error('This file is not a Word Pets file.');
-  for (const [key, a] of Object.entries(pack.audio || {})) {
-    await putClip(key, { data: fromB64(a.b64), type: a.type, trim: a.trim, gain: a.gain, text: a.text || '' });
-  }
-  if (pack.kind === 'backup') {
-    replaceState(pack.state);
-    return 'Backup restored.';
-  }
-  const w = pack.week;
+// A week from the grown-up's device: new words and tasks, keeping the child's
+// progress on it. Becomes the current week.
+export function applyWeek(w) {
   const i = state.weeks.findIndex((x) => x.id === w.id);
   if (i >= 0) {
     // Same week sent again: update words and tasks, keep the child's progress.
     const old = state.weeks[i];
     const done = new Set(old.tasks.filter((t) => t.done).map((t) => t.id));
-    state.weeks[i] = { ...w, schoolScore: old.schoolScore, tasks: w.tasks.map((t) => ({ ...t, done: done.has(t.id) })) };
+    state.weeks[i] = { ...w, schoolScore: w.schoolScore ?? old.schoolScore, tasks: w.tasks.map((t) => ({ ...t, done: done.has(t.id) })) };
   } else {
     state.weeks.push({ ...w, tasks: w.tasks.map((t) => ({ ...t, done: false })) });
   }
   state.current = w.id;
   save();
+  return w;
+}
+
+// Recordings from a week file or backup into this device's storage.
+export async function putPackAudio(audio) {
+  for (const [key, a] of Object.entries(audio || {})) {
+    await putClip(key, { data: fromB64(a.b64), type: a.type, trim: a.trim, gain: a.gain, text: a.text || '' });
+  }
+}
+
+// Returns a short description of what was loaded.
+export async function readPack(file) {
+  const pack = JSON.parse(await file.text());
+  if (pack.app !== 'word-pets') throw new Error('This file is not a Word Pets file.');
+  await putPackAudio(pack.audio);
+  if (pack.kind === 'backup') {
+    replaceState(pack.state);
+    return 'Backup restored.';
+  }
+  const w = applyWeek(pack.week);
   return `Loaded "${w.label || 'new week'}" with ${w.words.filter((x) => x.word).length} words.`;
 }
