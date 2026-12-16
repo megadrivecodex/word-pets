@@ -37,7 +37,13 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. Microphone recording needs HTTPS, or `localhost`.
 
-## Put it on the iPad
+## The app for iPad and iPhone
+
+The `ios` folder holds a small native app that runs this game with full
+control of the iPad's audio (needed for Bluetooth headphones). Build steps
+are in `ios/README.md`.
+
+## Put it on the iPad as a web app
 
 It has to be served over HTTPS for the microphone and offline support to work. Any static host works (GitHub Pages, Cloudflare Pages, Netlify). Then, on each device:
 

@@ -10,7 +10,7 @@ import { THEMES, currentTheme, activeSeasons, applyTheme, seasonLine, daysToBirt
 
 // Shown in Grown-ups, Settings, so we can tell which version a device is running.
 // Keep in step with VERSION in sw.js.
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 
 // Keep the last few errors for the sound check report (this device only).
 const errorLog = [];
@@ -944,7 +944,21 @@ function pProgress(el) {
   $('#bonus').onclick = () => { addCoins(5); pProgress(el); toast('5 coins added.'); };
 }
 
+// Running inside the Word Pets app for iPad and iPhone (see ios/).
+const inApp = () => /WordPetsApp\//.test(navigator.userAgent);
+
 async function shareFile(file) {
+  // Inside the app: hand the file to the app, which opens the share sheet.
+  const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.share;
+  if (bridge) {
+    const base64 = await new Promise((res) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).split(',')[1]);
+      r.readAsDataURL(file);
+    });
+    bridge.postMessage({ name: file.name, base64 });
+    return;
+  }
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: file.name }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -1074,7 +1088,8 @@ function pSettings(el) {
     result('t5', await snd.traceMedia(w));
   };
   const safari = (navigator.userAgent.match(/Version\/([\d.]+)/) || [])[1] || 'unknown';
-  const opened = navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'Home Screen icon'
+  const opened = inApp() ? 'the Word Pets app'
+    : navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'Home Screen icon'
     : window.top !== window ? 'inside another page (such as the claude.ai preview)' : 'a browser tab';
   $('#about').textContent = `Word Pets version ${APP_VERSION}. Safari ${safari}. Opened from: ${opened}. `
     + `Address: ${location.host || 'local file'}. Last error: ${errorLog.length ? errorLog[errorLog.length - 1] : 'none'}.`;
